@@ -75,6 +75,7 @@ select { width: 100%; }
 summary { cursor: pointer; min-height: 44px; align-content: center; }
 #segments, #history { padding: 0; list-style: none; }
 #segments:empty, #history:empty { display: none; }
+#audio-result:empty { display: none; }
 #segments li, #history li { border-top: 1px solid var(--line); padding-block: 8px; }
 #segments .result { display: block; margin-inline-start: 1em; font-weight: 600; }
 #segments .range { margin-inline-start: 8px; font-variant-numeric: tabular-nums; }

@@ -22,6 +22,20 @@ async function ensureOffscreen() {
   }
 }
 
+async function checkBackend(api) {
+  try {
+    const response = await fetch(api + "/api/health", {
+      signal: AbortSignal.timeout(api === local ? 4000 : 20000),
+    });
+    if (response.ok && (await response.json()).status === "ok") return;
+  } catch {
+    // A missing listener, timeout or unexpected response all prevent capture.
+  }
+  throw new Error(api === local
+    ? "Không kết nối được máy chủ Local. Hãy chạy backend ở cổng 8000 hoặc chọn Vercel."
+    : "Không kết nối được Vercel. Hãy thử lại hoặc chọn Local.");
+}
+
 async function closeSession(current) {
   if (!current) return;
   await chrome.storage.session.remove("session");
@@ -68,6 +82,9 @@ async function dispatch(message, sender) {
     const tabStatus = await chrome.tabs.sendMessage(tab.id, { action: "inspect" });
     if (!tabStatus?.inCall) throw new Error("Hãy tham gia cuộc gọi Meet trước khi bật bảo vệ.");
 
+    const api = settings.localApi ? local : production;
+    await checkBackend(api);
+
     const record = {
       id: crypto.randomUUID(), tabId: tab.id, room, video: settings.video,
       imageReady: false, badge: "ON", localApi: settings.localApi,
@@ -81,7 +98,7 @@ async function dispatch(message, sender) {
       await ensureOffscreen();
       const streamId = settings.audio ? await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }) : null;
       const ready = await offscreen({
-        action: "start", id: record.id, streamId, api: settings.localApi ? local : production,
+        action: "start", id: record.id, streamId, api,
         enhanceContext: settings.enhanceContext,
       });
       if (!ready?.ok) throw new Error("Không mở được âm thanh từ tab Meet.");
@@ -164,7 +181,7 @@ async function dispatch(message, sender) {
       channel.analyzed += 1;
       channel.lastAnalyzed = Date.now();
     }
-    const badge = Object.values(current.channels).some(item => ["error", "timeout", "model_unavailable", "busy", "ended"].includes(item.phase)) ? "!" : "ON";
+    const badge = Object.values(current.channels).some(item => ["error", "network_error", "timeout", "model_unavailable", "busy", "ended"].includes(item.phase)) ? "!" : "ON";
     const badgeChanged = current.badge !== badge;
     current.badge = badge;
     await chrome.storage.session.set({ session: current });

@@ -86,7 +86,7 @@ async function processQueue(run) {
       } catch {
         if (!signal.aborted && !(kind === "audio" && run.audioEnded) && (kind !== "image" || imageEpoch === run.imageEpoch)) {
           delete run.scores[kind];
-          const phase = deadline?.aborted ? "timeout" : "error";
+          const phase = deadline?.aborted ? "timeout" : sentAt && !httpStatus ? "network_error" : "error";
           await send(run, "analysis", { kind, phase, httpStatus, ...segmentTiming, sampledAt: sample.sampledAt, sentAt, receivedAt: httpStatus ? Date.now() : undefined }).catch(() => {});
         }
       }
