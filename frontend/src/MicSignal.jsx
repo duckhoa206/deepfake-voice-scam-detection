@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 
+import { micQualificationSeconds } from "../../extension/vad/segmenter.mjs";
+
 const captureLabels = {
   unavailable: "Chưa nhận được tín hiệu mic",
   listening: "Đang nghe",
   recording: "Đang thu giọng",
-  pause: "Chờ bạn nói tiếp…",
+  qualified: `Đã đủ ${micQualificationSeconds} giây`,
 };
 
 export default function MicSignal({ readLevel, capture }) {
@@ -18,13 +20,13 @@ export default function MicSignal({ readLevel, capture }) {
     return () => window.clearInterval(interval);
   }, [readLevel]);
 
-  const seconds = Math.floor((capture.durationMs ?? 0) / 1000);
+  const seconds = (Math.floor((capture.durationMs ?? 0) / 100) / 10).toLocaleString("vi-VN");
   return (
     <div className="mic-signal">
       <div className="mic-signal-heading">
         <strong role="status">{captureLabels[capture.phase]}</strong>
         {capture.phase === "recording" && <span aria-label="Thời lượng đoạn thu">
-          {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+          {seconds}/{micQualificationSeconds} giây
         </span>}
       </div>
       <meter min={0} max={100} value={level} aria-label="Mức tín hiệu mic" />

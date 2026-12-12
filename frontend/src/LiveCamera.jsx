@@ -19,7 +19,7 @@ const micMessages = {
   unsupported: "Tuyến phân tích âm thanh chưa khả dụng. Mic đã tắt.",
   invalid_media: "Máy chủ từ chối định dạng âm thanh. Mic đã tắt.",
   payload_too_large: "Đoạn âm thanh vượt giới hạn máy chủ. Mic đã tắt.",
-  capture_error: "Trình duyệt không xử lý được bản ghi từ mic. Hãy thử trình duyệt khác.",
+  capture_error: "Chưa nhận diện được giọng nói. Hãy bật lại mic hoặc thử trình duyệt khác.",
   busy: "Máy chủ đang bận. Trang sẽ thử lại sau vài giây.",
 };
 
@@ -232,7 +232,7 @@ export default function LiveCamera() {
       setMicStatus("Hãy mở trang qua HTTPS hoặc localhost để sử dụng mic.");
       return;
     }
-    if (typeof MediaRecorder !== "function" || typeof OfflineAudioContext !== "function") {
+    if (typeof OfflineAudioContext !== "function") {
       setMicStatus("Trình duyệt này chưa hỗ trợ ghi và xử lý âm thanh trực tiếp. Hãy thử trình duyệt khác.");
       return;
     }
@@ -265,7 +265,6 @@ export default function LiveCamera() {
     setMicStatus("");
     await monitorMicrophone(current.stream, current.controller.signal, {
       analyze,
-      readLevel: current.readLevel,
       audioContext: current.audioContext,
       onCapture(state) {
         if (micSession.current === current) setMicCapture(state);

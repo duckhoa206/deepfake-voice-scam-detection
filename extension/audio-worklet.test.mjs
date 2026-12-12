@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Segmenter } from "./vad/segmenter.mjs";
 
-test("close mic uses both thresholds, retains pre-roll and a short pause", () => {
+test("web requires five uninterrupted seconds of loud speech, excluding pre-roll", () => {
   const detector = new Segmenter(1000, true);
   const clips = [];
   const feed = (ms, score, db) => {
@@ -10,26 +10,34 @@ test("close mic uses both thresholds, retains pre-roll and a short pause", () =>
     detector.push(new Float32Array(ms).fill(amplitude), score, amplitude,
       (samples, end) => clips.push({ samples, end }));
   };
-  feed(30000, 0.1, -60);
-  feed(30000, 0.2, -20);
-  feed(96, 0.8, -35);
-  feed(300, 0.8, -40);
-  assert.equal(detector.used, 0);
-  feed(96, 0.7, -36);
-  assert.equal(detector.used, 0);
-  feed(96, 0.7, -36);
-  assert.equal(detector.used, 442);
-  feed(500, 0.1, -55);
+  feed(10000, 0.2, -20);
+  feed(4900, 0.8, -35);
+  feed(1000, 0.1, -60);
+  feed(3000, 0.8, -35);
+  feed(500, 0.8, -39);
+  feed(2000, 0.8, -35);
+  feed(1000, 0.2, -20);
+  assert.equal(detector.voiced, 0);
+  feed(4999, 0.65, -38);
+  assert.equal(detector.qualified, false);
+  feed(1, 0.65, -38);
+  assert.equal(detector.qualified, true);
   feed(300, 0.4, -47);
-  feed(999, 0.2, -30);
-  assert.deepEqual(clips, []);
-  feed(1, 0.2, -30);
+  feed(999, 0.1, -60);
+  assert.equal(clips.length, 0);
+  feed(1, 0.1, -60);
   assert.equal(clips.length, 1);
-  const [{ samples, end }] = clips;
-  assert.equal(end, 62388);
-  assert.equal(samples.length, 2242);
-  assert.equal(samples[249], Math.fround(10 ** (-40 / 20)));
-  assert.equal(samples[250], Math.fround(10 ** (-36 / 20)));
+  assert.equal(clips[0].samples.length, 6550);
+  assert.equal(clips[0].samples[250], Math.fround(10 ** (-38 / 20)));
+  assert.equal(detector.qualified, false);
+});
+
+test("speech past the web cap must qualify again", () => {
+  const detector = new Segmenter(1000, true);
+  const lengths = [];
+  detector.push(new Float32Array(14200), 0.9, 0.1, pcm => lengths.push(pcm.length));
+  detector.push(new Float32Array(1000), 0.1, 0, pcm => lengths.push(pcm.length));
+  assert.deepEqual(lengths, [10000]);
 });
 test("Meet accepts soft speech and preserves samples across the cap", () => {
   const detector = new Segmenter(1000, false);

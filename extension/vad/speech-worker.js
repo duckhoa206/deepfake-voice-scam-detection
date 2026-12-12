@@ -34,8 +34,8 @@ async function handle(data) {
   const rms = Math.sqrt(energy / data.length);
   const probability = result.output.data[0];
   segments.push(data, probability, rms, (samples, endMs) => postMessage({ samples, endMs }, [samples.buffer]));
-  const phase = !segments.used ? "listening" : segments.quiet ? "pause" : "recording";
-  postMessage({ rms, audible: probability >= 0.5, phase, durationMs: segments.used * 1000 / segments.rate });
+  const phase = !segments.used ? "listening" : segments.qualified ? "qualified" : segments.quiet ? "pause" : "recording";
+  postMessage({ rms, audible: probability >= 0.5, phase, durationMs: (segments.closeMic ? segments.voiced : segments.used) * 1000 / segments.rate });
 }
 
 onmessage = ({ data }) => {
