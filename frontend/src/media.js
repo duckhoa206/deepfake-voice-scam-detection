@@ -2,11 +2,14 @@ const acceptedTypes = new Set([
   "image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime", "video/webm",
 ]);
 const acceptedExtensions = /\.(?:jpe?g|png|webp|mp4|mov|webm)$/i;
+const audioExtensions = /\.(?:wav|mp3|m4a|aac|ogg|opus|flac)$/i;
 const maxFrameEdge = 768;
 const videoFrameCount = 6;
 
 export function getMediaType(file) {
-  if (!acceptedTypes.has(file.type) && !acceptedExtensions.test(file.name)) return null;
+  if (!acceptedTypes.has(file.type) && !acceptedExtensions.test(file.name)) {
+    return file.type.startsWith("audio/") || audioExtensions.test(file.name) ? "audio" : null;
+  }
   return file.type.startsWith("video/") || /\.(?:mp4|mov|webm)$/i.test(file.name)
     ? "video"
     : "image";
@@ -47,7 +50,7 @@ function encodeFrame(source, width, height, canvas) {
   return canvas.toDataURL("image/jpeg", 0.9).split(",", 2)[1];
 }
 
-export async function extractFrames(url, type) {
+export async function extractFrames(url, type, maxDuration = Infinity) {
   const canvas = document.createElement("canvas");
   if (type === "image") {
     const image = new Image();
@@ -64,6 +67,7 @@ export async function extractFrames(url, type) {
     if (!Number.isFinite(video.duration) || video.duration <= 0) {
       throw new Error("Invalid video duration");
     }
+    if (video.duration > maxDuration) throw new Error("clip_too_long");
 
     const frames = [];
     for (let index = 0; index < videoFrameCount; index += 1) {
