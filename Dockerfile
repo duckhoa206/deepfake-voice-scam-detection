@@ -22,6 +22,7 @@ COPY backend/server.py backend/server.py
 COPY backend/api/ backend/api/
 COPY backend/src/ backend/src/
 COPY models/ models/
+RUN python models/provision_checkpoints.py
 
 USER 65534:65534
 EXPOSE 8000

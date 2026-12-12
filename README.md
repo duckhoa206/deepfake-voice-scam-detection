@@ -60,9 +60,9 @@ Mở [127.0.0.1:5173](http://127.0.0.1:5173) hoặc địa chỉ Vite in ra. Ch�
 
 Trình duyệt gọi `/api/analyze` trên cùng tên miền. Vercel chuyển `/api/*` trực tiếp vào `backend`; các đường dẫn khác vào `frontend`. Các mô hình được nạp trong tiến trình Python. Hai service không gọi nhau qua URL nội bộ, nên cấu hình không khai báo binding. `BACKEND_URL` chỉ dùng khi chạy Vite riêng qua [proxy local](frontend/vite.config.js).
 
-Chạy `npx vercel@latest dev --local` ở gốc repo để thử routing hai service. Docker daemon phải đang chạy. Cấu hình tắt tự deploy từ Git cho `frontend` và `main`. Khi sẵn sàng, chạy `npx vercel@latest deploy --prod` ở gốc repo, hoặc dùng **Deployments → Create Deployment** nếu bản build đã có nguồn checkpoint. [Vercel Services](https://vercel.com/docs/services)
+Chạy `npx vercel@latest dev --local` ở gốc repo để thử routing hai service. Docker daemon phải đang chạy. Cấu hình cho phép Vercel tự deploy từ `main` và tắt tự deploy từ `frontend`. Kiểm tra **Settings → Environments → Production** đang theo dõi `main`. [Vercel Services](https://vercel.com/docs/services)
 
-Để phân tích thật, đưa checkpoint đã xác minh vào build context theo [hướng dẫn backend CPU](backend/api/README.md#chạy-và-triển-khai-cpu). Git không chứa checkpoint. Bản build lấy trực tiếp từ Git cần nguồn artifact để có trọng số. Kiểm tra `GET /api/health` trên tên miền deployment rồi thử `POST /api/analyze` bằng một mẫu hợp lệ. Health chỉ xác nhận API đang chạy.
+Dockerfile tải và xác minh checkpoint khi build từ Git theo [hướng dẫn backend CPU](backend/api/README.md#chạy-và-triển-khai-cpu). Sau khi deploy, kiểm tra `GET /api/health` trên tên miền production rồi thử tải một ảnh rõ nét và một đoạn âm thanh có lời nói. Kiểm tra kết quả phân tích và, với âm thanh, trạng thái của từng nhánh trong `POST /api/analyze`. Health chỉ xác nhận API đang chạy.
 
 ## Kết quả thử mô hình trên clip mẫu
 

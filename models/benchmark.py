@@ -38,16 +38,15 @@ class Candidate:
         return MODELS_DIR / "checkpoints" / self.repo_id / self.revision
 
 
+FACE_REPO = "dima806/deepfake_vs_real_image_detection"
+FACE_SPEC = json.loads((MODELS_DIR / "face-checkpoint.json").read_text(encoding="utf-8"))[FACE_REPO]
+
+
 CANDIDATES = {
     "dima806": Candidate(
-        repo_id="dima806/deepfake_vs_real_image_detection",
-        revision="29e4cf9efc543845610045f6ba7e88e5cf9d9301",
+        repo_id=FACE_REPO,
         labels={0: "Real", 1: "Fake"},
-        sha256={
-            "config.json": "11bf93504ca2fed8f285127f407b235739873a85d4ec182939a6f8faebb62d3d",
-            "preprocessor_config.json": "a34861a24e781942424ad790b82bc99348404a2e64ea882de88c40905851698d",
-            "model.safetensors": "b38e7d3de2be44b224cb4cffe881a0c4b75f7283c5d4a2017fbadd58bd41fdef",
-        },
+        **FACE_SPEC,
     ),
     "prithiv": Candidate(
         repo_id="prithivMLmods/Deep-Fake-Detector-v2-Model",
