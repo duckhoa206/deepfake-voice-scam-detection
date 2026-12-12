@@ -23,17 +23,27 @@ SAMPLE_RATE = 16_000
 FRAME_SAMPLES = 160
 WINDOW = 64_600
 HOP = 32_300
-# A margin near 7 reaches 0.70 after calibration on the local Vietnamese samples.
-ACOUSTIC_MARGIN_OFFSET = 5.30
+# With silence padding for short clips, a margin near 7.44 reaches 0.70.
+ACOUSTIC_MARGIN_OFFSET = 5.75
 ACOUSTIC_TEMPERATURE = 2.0
 MODEL_ROOT = Path(__file__).resolve().parents[2] / "models"
 CHECKPOINTS = MODEL_ROOT / "checkpoints"
 MANIFEST = MODEL_ROOT / "voice-checkpoints.json"
 AASIST = "clovaai/aasist"
 WHISPER = "openai/whisper-base"
+VI_PROBE = "vi_whisper_probe.joblib"
+VI_PROBE_FORMAT = "whisper-base-speech-mean-std-v1"
+VI_PROBE_WEIGHT = 0.80
+BENIGN_INTENT_THRESHOLD = 0.30
+BENIGN_VOICE_SCORE_CAP = 0.69
+EMBEDDING = "intfloat/multilingual-e5-small"
+WHISPER_INITIAL_PROMPT = (
+    "Cuộc gọi điện thoại tiếng Việt về ngân hàng, mã OTP, chuyển khoản, công an, xác minh tài khoản."
+)
 LOG = logging.getLogger(__name__)
 _acoustic_lock = Lock()
 _whisper_lock = Lock()
+_embedding_lock = Lock()
 _isolation_lock = Lock()
 
 
@@ -57,6 +67,8 @@ class VoiceResult:
     source_sample_rate_hz: int
     narrowband: bool
     context_audio: str = "original"
+    vi_probe_score: float | None = None
+    voice_signal_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -269,7 +281,8 @@ def _score_acoustic(audio: _Audio) -> tuple[float, tuple[float, float]]:
         for start in offsets:
             window = audio.waveform[start:start + WINDOW]
             if len(window) < WINDOW:
-                window = np.tile(window, math.ceil(WINDOW / len(window)))[:WINDOW]
+                # Keep a short utterance contiguous without repeating its speech.
+                window = np.pad(window, (0, WINDOW - len(window)))
             _, logits = model(torch.from_numpy(window).unsqueeze(0))
             if logits.shape != (1, 2) or not torch.isfinite(logits).all():
                 raise ValueError("invalid AASIST-L logits")
@@ -285,18 +298,85 @@ def _score_acoustic(audio: _Audio) -> tuple[float, tuple[float, float]]:
     return float(score), (start / SAMPLE_RATE, min((start + WINDOW) / SAMPLE_RATE, duration))
 
 
-def _transcribe(audio: _Audio) -> list[_Segment]:
+def _pool_whisper(hidden, sample_counts):
+    """Pool only encoder frames backed by audio (20 ms per frame)."""
+    import torch
+
+    hidden = hidden.float()
+    lengths = torch.as_tensor(sample_counts, device=hidden.device)
+    lengths = ((lengths + 319) // 320).clamp(min=1, max=hidden.shape[1])
+    mask = torch.arange(hidden.shape[1], device=hidden.device) < lengths[:, None]
+    mask = mask.unsqueeze(-1)
+    mean = (hidden * mask).sum(dim=1) / lengths[:, None]
+    variance = ((hidden - mean[:, None]).square() * mask).sum(dim=1) / lengths[:, None]
+    return torch.cat((mean, variance.sqrt()), dim=1)
+
+
+@cache
+def _load_vi_probe():
+    try:
+        manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        entry = manifest.get(VI_PROBE, {})
+        digest = entry.get("sha256")
+        if digest is None:
+            return None
+        if entry["encoder_revision"] != manifest[WHISPER]["revision"] or entry["format"] != VI_PROBE_FORMAT:
+            raise ValueError("incompatible Vietnamese probe")
+        import joblib
+
+        with (CHECKPOINTS / VI_PROBE).open("rb") as artifact:
+            if hashlib.file_digest(artifact, "sha256").hexdigest() != digest:
+                raise ValueError("Vietnamese probe checksum mismatch")
+            artifact.seek(0)
+            probe = joblib.load(artifact)
+        if probe["format"] != VI_PROBE_FORMAT or probe["encoder_revision"] != entry["encoder_revision"]:
+            raise ValueError("invalid Vietnamese probe metadata")
+        weights = np.asarray(probe["weights"], dtype=np.float64)
+        offsets = np.asarray(probe["offsets"], dtype=np.float64)
+        if (weights.ndim != 2 or not len(weights) or weights.shape[1] != 1024
+                or offsets.shape != (len(weights),)
+                or not np.isfinite(weights).all() or not np.isfinite(offsets).all()):
+            raise ValueError("invalid Vietnamese probe weights")
+        return weights, offsets
+    except Exception:
+        LOG.exception("Vietnamese probe unavailable; using AASIST-L")
+        return None
+
+
+def _transcribe(audio: _Audio, *, probe_result: list[float] | None = None) -> list[_Segment]:
     import torch
 
     with _whisper_lock:
         processor, model = _load_whisper()
     features = processor(audio.samples, sampling_rate=SAMPLE_RATE, return_tensors="pt",
                          return_attention_mask=True)
-    with torch.inference_mode():
-        output = model.generate(
-            **features, task="transcribe", language="vi", do_sample=False, num_beams=1,
-            return_timestamps=True, return_segments=True,
-        )
+    prompt_ids = processor.get_prompt_ids(WHISPER_INITIAL_PROMPT, return_tensors="pt")
+    probe = _load_vi_probe() if probe_result is not None else None
+    with _whisper_lock, torch.inference_mode():
+        # Whisper may retry decoding. Capture the first encoder output for this request.
+        # Keep the hook scoped to generate so concurrent requests cannot share outputs.
+        hook = None
+        if probe is not None:
+            def score_encoder(_module, _inputs, output):
+                if not probe_result:
+                    try:
+                        pooled = _pool_whisper(output.last_hidden_state, [len(audio.samples)])
+                        weights, offsets = probe
+                        score = float(expit(weights @ pooled[0].cpu().numpy() + offsets).mean())
+                        if math.isfinite(score):
+                            probe_result.append(score)
+                    except Exception:
+                        LOG.exception("Vietnamese probe inference failed; using AASIST-L")
+
+            hook = model.get_encoder().register_forward_hook(score_encoder)
+        try:
+            output = model.generate(
+                **features, task="transcribe", language="vi", do_sample=False, num_beams=1,
+                prompt_ids=prompt_ids, return_timestamps=True, return_segments=True,
+            )
+        finally:
+            if hook is not None:
+                hook.remove()
     segments = []
     length = len(audio.samples)
     for segment in output["segments"][0]:
@@ -320,7 +400,7 @@ _OTP_VARIANTS = {
     ("mã", "bảo", "mật"),
 }
 _RULES = (
-    ("request_otp", (("đọc",), ("gửi",), ("cung", "cấp")),
+    ("request_otp", (("đọc",), ("gửi",), ("cung", "cấp"), ("cho", "biết"), ("cho", "xin")),
      (("otp",),), 0.90),
     ("request_transfer", (("chuyển",), ("gửi",)), (("tiền",), ("khoản",)), 0.55),
 )
@@ -382,6 +462,7 @@ def _scenario_matches(segments: list[_Segment]):
 
 
 def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Evidence, ...]]:
+    """Score explicit lexical rules."""
     score = None
     evidence = []
     for clause in _clauses(segments):
@@ -428,6 +509,109 @@ def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Eviden
     return score, tuple(evidence)
 
 
+_SEMANTIC_SCENARIOS = (
+    ("request_otp", "Anh đọc giúp em mã OTP của ngân hàng vừa gửi về điện thoại."),
+    ("request_otp", "Anh ơi, cho em xin mã OTP ngân hàng vừa gửi về máy nhé."),
+    ("request_otp", "Cho em biết dãy số xác nhận trong tin nhắn để em xác minh tài khoản."),
+    ("request_otp", "Chị nói lại sáu con số vừa nhận để em hoàn tất xác thực giao dịch."),
+    ("impersonate_authority", "Tôi gọi từ cơ quan công an, anh đang liên quan đến một vụ án."),
+    ("impersonate_authority", "Tôi là cán bộ tòa án, chị phải làm theo hướng dẫn để tránh bị bắt."),
+    ("impersonate_authority", "Tôi bên cơ quan điều tra, tên anh có trong hồ sơ một vụ án."),
+    ("pressure_account", "Em bên bộ phận hỗ trợ của ngân hàng, anh làm theo ngay để tài khoản khỏi bị phong tỏa."),
+    ("request_transfer", "Anh chuyển tiền vào tài khoản này ngay, nếu chậm thì không giải quyết được."),
+    ("request_transfer", "Nộp ngay số tiền đó vào số tài khoản tôi vừa gửi, không còn thời gian."),
+)
+_BENIGN_CONTEXT = (
+    "Chào bạn, hôm nay có muốn đi chơi cùng mình không?",
+    "Hôm nay trời nắng, đường phố đông người.",
+    "Chào bạn, chúc bạn một buổi sáng tốt lành.",
+    "Ngân hàng gửi mã OTP để bạn tự nhập trong ứng dụng.",
+    "Mã OTP của ngân hàng sẽ được gửi về điện thoại đã đăng ký.",
+    "Điện thoại của tôi vừa nhận thông báo về việc xác minh tài khoản.",
+    "Tôi gọi để đặt lịch hẹn với nhân viên ngân hàng.",
+    "Không chia sẻ mã xác thực ngân hàng cho bất kỳ ai.",
+    "Tôi vừa chuyển tiền để thanh toán hóa đơn.",
+    "Tôi đọc tin tức về một vụ án đang được cơ quan công an điều tra.",
+)
+
+
+def _embed(tokenizer, model, texts):
+    import torch
+
+    with torch.inference_mode():
+        inputs = tokenizer([f"query: {text}" for text in texts], padding=True, truncation=True,
+                           max_length=128, return_tensors="pt")
+        hidden = model(**inputs).last_hidden_state
+        mask = inputs.attention_mask[..., None]
+        pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1)
+        return torch.nn.functional.normalize(pooled, dim=1)
+
+
+@cache
+def _load_embedding():
+    from transformers import AutoModel, AutoTokenizer
+
+    directory = _verified_checkpoint(
+        EMBEDDING, {"model.safetensors", "config.json", "tokenizer.json",
+                    "tokenizer_config.json", "special_tokens_map.json", "sentencepiece.bpe.model"},
+    )
+    tokenizer = AutoTokenizer.from_pretrained(directory, local_files_only=True)
+    model = AutoModel.from_pretrained(
+        directory, local_files_only=True, use_safetensors=True,
+    ).to("cpu").eval()
+    reference_texts = [text for _, text in _SEMANTIC_SCENARIOS] + list(_BENIGN_CONTEXT)
+    return tokenizer, model, _embed(tokenizer, model, reference_texts)
+
+
+def _semantic_clauses(segments: list[_Segment]):
+    for clause in _clauses(segments, keep_commas=True):
+        text = " ".join(word for word, _, _ in clause)
+        # Keep the context around commas (including statements of authority),
+        # but skip sentences with explicit warnings for the semantic scorer.
+        if len(clause) >= 3 and not _NEGATION.search(text):
+            yield text, clause
+
+
+def _score_semantic(segments: list[_Segment]) -> tuple[float, Evidence | None]:
+    candidates = list(_semantic_clauses(segments))
+    if not candidates:
+        return 0.0, None
+    texts, clauses = zip(*candidates)
+
+    with _embedding_lock:
+        tokenizer, model, references = _load_embedding()
+    similarities = _embed(tokenizer, model, texts) @ references.T
+    if not similarities.isfinite().all():
+        raise ValueError("invalid context similarities")
+    scenario_count = len(_SEMANTIC_SCENARIOS)
+    scam, scenario = similarities[:, :scenario_count].max(dim=1)
+    benign = similarities[:, scenario_count:].max(dim=1).values
+    # E5 cosines tend to be high even for unrelated text. Require the scam
+    # example to be closer than benign examples before giving it weight.
+    margins = (scam - benign).masked_fill(scam < 0.88, 0.0)
+    best = int(margins.argmax())
+    score = min(0.95, max(0.0, (float(margins[best]) - 0.01) / 0.023))
+    if score == 0.0:
+        return score, None
+    code = _SEMANTIC_SCENARIOS[int(scenario[best])][0]
+    clause = clauses[best]
+    return score, Evidence(code, clause[0][1].start_s, clause[-1][2].end_s)
+
+
+def _score_hybrid_context(segments: list[_Segment]) -> tuple[float | None, tuple[Evidence, ...]]:
+    lexical, evidence = _score_context(segments)
+    if lexical is None:
+        return None, evidence
+    try:
+        semantic, match = _score_semantic(segments)
+    except Exception:
+        LOG.exception("Semantic context inference failed; using lexical rules")
+        return lexical, evidence
+    if match is not None and semantic > lexical and match not in evidence:
+        evidence += (match,)
+    return max(lexical, semantic), evidence
+
+
 @cache
 def _load_isolator(model_path: str):
     from harmochrono import VoiceIsolator
@@ -440,7 +624,6 @@ def _isolate_context(samples: np.ndarray, rate: int) -> _Audio | None:
     if not model_path or rate != 48_000 or not 0 < len(samples) <= 5 * rate:
         return None
     try:
-        # The runtime resets stream state and compensates delay for each clip.
         with _isolation_lock:
             cleaned = _load_isolator(model_path).process_array(samples, sample_rate=rate)
         if cleaned.shape != samples.shape or not np.isfinite(cleaned).all():
@@ -474,14 +657,28 @@ def analyze_voice(
             branches["voice"] = "model_unavailable"
     isolated = _isolate_context(samples, rate) if enhance_context else None
     context_audio = isolated if isolated is not None else audio
+    probe_result = []
     if context_audio.speech_samples >= SAMPLE_RATE // 2:
         try:
-            context, evidence = _score_context(_transcribe(context_audio))
+            if isolated is None and audio.speech_samples >= SAMPLE_RATE:
+                segments = _transcribe(audio, probe_result=probe_result)
+            else:
+                segments = _transcribe(context_audio)
+            context, evidence = _score_hybrid_context(segments)
             if context is not None:
                 branches["context"] = "ok"
         except Exception:
             LOG.exception("Whisper inference failed")
             branches["context"] = "model_unavailable"
+    vi_probe_score = probe_result[0] if probe_result else None
+    if vi_probe_score is not None:
+        voice = (vi_probe_score if voice is None
+                 else VI_PROBE_WEIGHT * vi_probe_score + (1 - VI_PROBE_WEIGHT) * voice)
+        branches["voice"] = "ok"
+    voice_signal_score = voice
+    # The API uses the maximum branch score and starts high risk at 0.70.
+    if voice is not None and context is not None and context < BENIGN_INTENT_THRESHOLD:
+        voice = min(voice, BENIGN_VOICE_SCORE_CAP)
     if voice is not None or context is not None:
         status = "analyzed"
     elif "model_unavailable" in branches.values():
@@ -491,5 +688,5 @@ def analyze_voice(
     return VoiceResult(
         status, voice, context, branches, tuple(dict.fromkeys(item.rule for item in evidence)),
         evidence, interval, audio.wav_frames / audio.wav_rate, source_rate, source_rate <= 8000,
-        "harmochrono" if isolated is not None else "original",
+        "harmochrono" if isolated is not None else "original", vi_probe_score, voice_signal_score,
     )

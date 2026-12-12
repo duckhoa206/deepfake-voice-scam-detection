@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AnalysisDetails, { describeReason } from "./AnalysisDetails";
 import MicSignal from "./MicSignal";
 import { createLiveAnalysisQueue } from "./liveAnalysis";
-import { monitorMicrophone, terminalMicResults } from "./liveAudio";
+import { monitorMicrophone, openMicrophoneMeter, terminalMicResults } from "./liveAudio";
 import { monitorCamera, terminalCameraResults } from "./liveVideo";
 
 const micMessages = {
@@ -231,6 +231,7 @@ export default function LiveCamera() {
       return;
     }
     const current = { controller: new AbortController(), high: false };
+    current.audioContext = openMicrophoneMeter(current.controller.signal);
     micSession.current = current;
     setMic("opening");
     setAudioResult(null);
@@ -348,7 +349,8 @@ export default function LiveCamera() {
             <span className="stop-icon" aria-hidden="true" />Dừng kiểm tra
           </button>
         </div>
-        {micOn && <MicSignal stream={micSession.current?.stream} progress={micProgress} receipt={micReceipt} />}
+        {micOn && <MicSignal stream={micSession.current?.stream} audioContext={micSession.current?.audioContext}
+          progress={micProgress} receipt={micReceipt} />}
         <div className="call-status">
           <div role="status" aria-atomic="true">
             {camera === "opening" && <p>Đang chờ quyền sử dụng camera…</p>}

@@ -51,11 +51,12 @@ class AnalyzeTest(unittest.TestCase):
     def test_audio_context_enhancement_is_reported_when_requested(self, analyze_voice):
         analyze_voice.return_value = VoiceResult(
             "analyzed", 0.2, 0.9, {"voice": "ok", "context": "ok"},
-            (), (), None, 4, 48000, False, "harmochrono",
+            (), (), None, 4, 48000, False, "harmochrono", voice_signal_score=0.2,
         )
         status, result = self.request({"media_type": "audio", "audio_wav": "YWJj", "enhance_context": True})
         self.assertEqual(status, 200)
         self.assertEqual(result["context_audio"], "harmochrono")
+        self.assertEqual(result["voice_signal_score"], 0.2)
         analyze_voice.assert_called_once_with(b"abc", source_sample_rate_hz=None, enhance_context=True)
 
     @patch("api.analyze.analyze_voice")

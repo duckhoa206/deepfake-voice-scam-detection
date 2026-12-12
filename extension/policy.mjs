@@ -39,7 +39,7 @@ export function meetRoom(url) {
 
 export function evaluate(kind, data, sampledAt, scores) {
   const score = data.status === "analyzed"
-    ? kind === "image" ? data.score : data.branches?.voice === "ok" ? data.voice_fake_score : null
+    ? kind === "image" ? data.score : data.branches?.voice === "ok" ? (data.voice_signal_score ?? data.voice_fake_score) : null
     : null;
   scores[kind] = { score, sampledAt };
   const detected = [];

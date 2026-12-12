@@ -1,14 +1,37 @@
-import { encodeAudioWav } from "./audio";
-import { waitForNextSample } from "./liveAnalysis";
+import { encodeAudioWav } from "./audio.js";
+import { waitForNextSample } from "./liveAnalysis.js";
 
 const segmentMs = 4000;
 const maxRetryMs = 30000;
 const enhanceContext = import.meta.env?.VITE_HARMOCHRONO === "1";
 export const terminalMicResults = new Set(["model_unavailable", "unsupported", "invalid_media", "payload_too_large", "capture_error"]);
 
+export function openMicrophoneMeter(signal) {
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context || signal.aborted) return null;
+  try {
+    const audioContext = new Context();
+    signal.addEventListener("abort", () => {
+      audioContext.close().catch(() => {});
+    }, { once: true });
+    async function resume() {
+      try {
+        await audioContext.resume();
+      } catch {
+        // The level meter is optional. MediaRecorder uses the stream directly.
+      }
+    }
+    void resume();
+    return audioContext;
+  } catch {
+    return null;
+  }
+}
+
 function recordSegment(stream, signal) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
     // The browser chooses a container and codec it can record.
     const recorder = new MediaRecorder(stream);
     const chunks = [];
@@ -40,6 +63,7 @@ function recordSegment(stream, signal) {
     };
     recorder.onerror = () => {
       cleanup();
+      if (recorder.state !== "inactive") recorder.stop();
       reject(new Error("Audio recording failed"));
     };
 

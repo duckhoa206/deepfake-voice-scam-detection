@@ -42,3 +42,9 @@ test("incomplete or failed audio analysis does not produce an acoustic warning",
     branches: { voice: "model_unavailable", context: "ok" },
   }), ["scam_intent"]);
 });
+
+test("Meet can warn on the voice signal when benign context caps overall risk", () => {
+  assert.deepEqual(evaluateAudio({
+    scam_intent_score: 0, voice_fake_score: 0.69, voice_signal_score: 0.85,
+  }), ["synthetic_voice"]);
+});

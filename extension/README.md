@@ -14,9 +14,9 @@ Bản thử nội bộ dùng Chrome desktop 116+ và cuộc gọi Meet 1–1 có
 
 Sau khi có tín hiệu âm thanh đầu tiên, tiện ích gửi đoạn đầu sau khoảng 2,5 giây. Sau đó, cứ 1,5 giây tiện ích gửi tối đa 4 giây âm thanh gần nhất. Nếu backend còn bận, tiện ích giữ đoạn chờ mới nhất.
 
-Mở **Chi tiết âm thanh** để xem tối đa 10 kết quả gần nhất trong phiên, gồm điểm từng nhánh và thời gian phản hồi. Chỉ các cảnh báo đi vào **Lịch sử cảnh báo**.
+Mở **Chi tiết âm thanh** để xem tối đa 10 kết quả gần nhất trong phiên, gồm điểm từng nhánh và thời gian phản hồi. Chỉ các cảnh báo đi vào **Lịch sử cảnh báo**. Điểm giọng Meet dùng `voice_signal_score` trước khi điều chỉnh theo nội dung. Với backend cũ, tiện ích đọc `voice_fake_score`.
 
-Bật **Lọc nhiễu lời nói (HarmoChrono)** trước khi bắt đầu phiên nếu backend đã cài bộ lọc theo [hướng dẫn HarmoChrono](../backend/api/README.md). Tiện ích gửi WAV 48 kHz để backend lọc trước Whisper. Nhánh AASIST-L dùng tiếng gốc. Kiểm tra mục **Lọc nhiễu** trong chi tiết âm thanh để biết backend đã lọc hay dùng tiếng gốc.
+Bật **Lọc nhiễu lời nói (HarmoChrono)** trước khi bắt đầu phiên nếu backend đã cài bộ lọc theo [hướng dẫn HarmoChrono](../backend/api/README.md#thử-harmochrono-với-mic-trực-tiếp-hoặc-meet). Tiện ích gửi WAV 48 kHz để backend lọc trước Whisper. Nhánh AASIST-L dùng tiếng gốc. Kiểm tra mục **Lọc nhiễu** trong chi tiết âm thanh để biết backend đã lọc hay dùng tiếng gốc.
 
 ## Kiểm thử trên Meet thật
 

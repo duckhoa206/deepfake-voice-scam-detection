@@ -84,7 +84,7 @@ async function processQueue(run) {
         await send(run, "analysis", {
           kind, phase, httpStatus, voice: result.branches?.voice, context: result.branches?.context,
           sampledAt: sample.sampledAt, sentAt, receivedAt, segment: sample.segment,
-          contextAudio: result.context_audio, voiceScore: result.voice_fake_score, contextScore: result.scam_intent_score,
+          contextAudio: result.context_audio, voiceScore: result.voice_signal_score ?? result.voice_fake_score, contextScore: result.scam_intent_score,
         });
         if (phase !== "analyzed") {
           delete run.scores[kind];
