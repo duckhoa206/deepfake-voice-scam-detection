@@ -138,6 +138,9 @@ class VoiceDetectorTest(unittest.TestCase):
             ("Nhân viên ngân hàng sẽ khóa tài khoản", "pressure_account", 0.60),
             ("Nhà mạng yêu cầu cập nhật sinh trắc học ngay", "pressure_account", 0.76),
             ("Shipper yêu cầu đóng phí để nhận bưu phẩm", "request_fee", 0.76),
+            ("Em ơi, có công việc này ở bên Campuchier, việc nhẹ lưng cao lắm", "job_scam", 0.82),
+            ("Tham gia đầu tư coin, bên em cam kết lợi nhuận", "financial_scam", 0.82),
+            ("Nhớ cảnh giác với cuộc gọi yêu cầu đọc mã OTP", None, 0),
             ("Con gặp tai nạn đang cấp cứu, chuyển tiền ngay", "emergency_pressure", 0.85),
             ("Đang cấp cứu, giữ bí mật và không nói với ai", "emergency_pressure", 0.85),
             ("Công an yêu cầu giữ bí mật", "demand_secrecy", 0.80),
@@ -145,6 +148,9 @@ class VoiceDetectorTest(unittest.TestCase):
             ("Không được cập nhật sinh trắc học qua link", None, 0),
             ("Tuyệt đối không tin công an giả nói về lệnh bắt", None, 0),
             ("Cấp cứu, đừng gửi tiền", None, 0),
+            ("Cho em mượn tiền, đang cần gấp", "urgent_loan_impersonation", 0.78),
+            ("Cho em mượn sách, đang cần gấp", None, 0),
+            ("Cho em mượn sách, đang cần gấp, đừng chuyển khoản", None, 0),
             ("Sáng nay tôi đi nhận bưu phẩm", None, 0),
             ("Tin về một vụ tai nạn", None, 0),
         )
@@ -269,6 +275,7 @@ import time
 from unittest.mock import patch
 
 import torch
+from src import voice_detector as vd
 from src.voice_detector import (
     _Segment, _preprocess, _score_acoustic, _score_context, _score_hybrid_context, analyze_voice,
 )
@@ -298,9 +305,29 @@ with patch.object(socket.socket, 'connect', side_effect=AssertionError('network 
     assert _score_context(paraphrase)[0] == 0
     score, evidence = _score_hybrid_context(paraphrase)
     assert score >= 0.70 and evidence[0].rule == 'request_otp', (score, evidence)
-    for warning in ('Đừng', 'Không được', 'Tuyệt đối không'):
+    for warning in ('Đừng', 'Không được', 'Tuyệt đối không', 'Cảnh giác với lời yêu cầu'):
         negated = [_Segment(f'{warning} đọc mã OTP vừa nhận', 0, 2)]
         assert _score_hybrid_context(negated) == (0, ())
+    assert isinstance(vd._load_embedding()[2], vd._TextProbe)
+    cases = (
+        ('Em ơi có tiền trong tài khoản không anh đang cần gấp cho anh vay nhé',
+         'urgent_loan_impersonation'),
+        ('Em có muốn làm việc nhẹ lương cao bên campuchia không', 'job_scam'),
+        ('Chiều nay mấy giờ nhóm mình họp vậy?', None),
+        ('Đừng bao giờ đọc mã OTP ngân hàng cho người lạ nhé', None),
+        ('Tuần sau công ty mình có đợt phỏng vấn thực tập sinh dữ liệu, em sắp xếp lịch giúp anh nhé.', None),
+    )
+    for text, rule in cases:
+        with patch.object(vd, '_embed', wraps=vd._embed) as encode:
+            score, evidence = _score_hybrid_context([_Segment(text, 0, 1)])
+        assert encode.call_count == int(not text.startswith('Đừng')), (text, encode.call_count)
+        if rule:
+            assert score >= 0.70 and evidence[0].rule == rule, (text, score, evidence)
+        else:
+            assert score < 0.40 and not evidence, (text, score, evidence)
+    book = vd._Segment('Cho em mượn quyển sách này ngay bây giờ để kịp làm bài nha', 0, 1)
+    score, evidence = _score_hybrid_context([book])
+    assert score < 0.40 and all(item.rule != 'urgent_loan_impersonation' for item in evidence), (score, evidence)
 print(json.dumps(dict(duration_s=result.duration_s, cold_s=times[0], warm_s=times[1:],
                       peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                       reason_codes=result.reason_codes, real_acoustic=real.voice_fake_score)))

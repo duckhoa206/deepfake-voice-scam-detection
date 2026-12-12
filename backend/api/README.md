@@ -36,7 +36,7 @@ Ví dụ response đầy đủ cho request có audio.
 }
 ```
 
-Mỗi nhánh có trạng thái `ok`, `absent`, `insufficient_quality` hoặc `model_unavailable`. Điểm của nhánh khác `ok` là `null`. Điểm ngữ cảnh lấy giá trị lớn hơn giữa quy tắc từ khóa và điểm tương đồng ngữ nghĩa của Whisper transcript. Nếu checkpoint embedding gặp lỗi, nhánh ngữ cảnh dùng điểm từ khóa. `reason_codes` và `evidence` mô tả dấu hiệu khớp. Mốc thời gian tính theo giây trên tệp gốc.
+Mỗi nhánh có trạng thái `ok`, `absent`, `insufficient_quality` hoặc `model_unavailable`. Điểm của nhánh khác `ok` là `null`. Điểm ngữ cảnh lấy giá trị lớn hơn giữa quy tắc từ khóa và điểm ngữ nghĩa của bản chép lời Whisper. Điểm ngữ nghĩa dùng chung embedding E5 cho bộ phân loại và kho anchor. Nếu checkpoint embedding gặp lỗi, nhánh ngữ cảnh dùng điểm từ khóa. `reason_codes` và `evidence` mô tả dấu hiệu khớp. Mốc thời gian tính theo giây trên tệp gốc.
 
 | HTTP | `status` | Điều kiện |
 | --- | --- | --- |

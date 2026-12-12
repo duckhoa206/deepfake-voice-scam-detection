@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import AnalysisDetails, { describeReason } from "./AnalysisDetails";
 import MicSignal from "./MicSignal";
 import { createLiveAnalysisQueue } from "./liveAnalysis";
-import { monitorMicrophone, openMicrophoneMeter, terminalMicResults } from "./liveAudio";
+import {
+  createMicrophoneLevel, micMaxSegmentMs, micSilenceMs, monitorMicrophone, openMicrophoneMeter,
+  terminalMicResults,
+} from "./liveAudio";
 import { monitorCamera, terminalCameraResults } from "./liveVideo";
 
 const micMessages = {
@@ -223,10 +226,12 @@ export default function LiveCamera() {
       return;
     }
 
+    current.readLevel = createMicrophoneLevel(current.stream, current.audioContext, current.controller.signal);
     setMic("on");
     setMicStatus("");
     await monitorMicrophone(current.stream, current.controller.signal, {
       analyze,
+      readLevel: current.readLevel,
       onPhase(phase, segment) {
         if (micSession.current !== current) return;
         setMicProgress(`${micPhases[phase]} ${segment}…`);
@@ -317,7 +322,7 @@ export default function LiveCamera() {
             <span className="stop-icon" aria-hidden="true" />Dừng kiểm tra
           </button>
         </div>
-        {micOn && <MicSignal stream={micSession.current?.stream} audioContext={micSession.current?.audioContext}
+        {micOn && <MicSignal readLevel={micSession.current?.readLevel}
           progress={micProgress} receipt={micReceipt} />}
         {!micOn && micReceipt && <p className="mic-receipt" role="status">{micReceipt}</p>}
         <div className="call-status">
@@ -365,7 +370,7 @@ export default function LiveCamera() {
         </section>
         <div className="call-information">
           <h2>Cách phiên kiểm tra hoạt động</h2>
-          <p id="mic-privacy">Khi bật mic, trang gửi từng đoạn khoảng 4 giây từ mic của thiết bị lên máy chủ để phân tích. Trang không lưu bản ghi, phát lại hoặc thu trực tiếp tiếng từ ứng dụng gọi.</p>
+          <p id="mic-privacy">Khi bật mic, trang gửi âm thanh từ thiết bị lên máy chủ để phân tích sau {(micSilenceMs / 1000).toLocaleString("vi-VN")} giây im lặng hoặc khi đoạn thu đạt {micMaxSegmentMs / 1000} giây. Trang không lưu bản ghi, phát lại hoặc thu trực tiếp tiếng từ ứng dụng gọi.</p>
           <p id="camera-privacy">Khi bật camera để phân tích, trang vừa xem trước vừa gửi từng khung hình đến máy chủ.</p>
         </div>
       </aside>

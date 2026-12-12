@@ -74,13 +74,75 @@ test("a suspended meter does not block PCM16 WAV upload, and closes on stop", as
       controller.abort();
     },
   });
-  t.mock.timers.tick(5000);
+  t.mock.timers.tick(9999);
+  assert.equal(requestCount, 0);
+  t.mock.timers.tick(1);
   await recording;
   assert.deepEqual(phases, ["recording", "queued", "sending"]);
   assert.deepEqual(results, [{ status: "analyzed", risk_level: "low", risk: "low" }]);
   assert.equal(requestCount, 1);
   assert.equal(resumeCount, 1);
   assert.equal(closeCount, 1);
+});
+
+test("idle audio is discarded and a half-second breath does not end a long sentence", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
+  t.mock.method(performance, "now", () => Date.now());
+  const controller = new AbortController();
+  const phases = [];
+  let decibels = -100;
+  let stops = 0;
+  const analyze = t.mock.fn(async () => ({ status: "analyzed", risk: "low" }));
+  t.after(() => {
+    controller.abort();
+    delete globalThis.MediaRecorder;
+    delete globalThis.OfflineAudioContext;
+  });
+  globalThis.MediaRecorder = class {
+    start() {
+      this.state = "recording";
+    }
+    stop() {
+      stops++;
+      this.state = "inactive";
+      this.ondataavailable?.({ data: new Blob(["audio"]) });
+      this.onstop?.();
+    }
+  };
+  globalThis.OfflineAudioContext = class {
+    async decodeAudioData() {
+      return { numberOfChannels: 1, length: 1, getChannelData: () => Float32Array.of(1) };
+    }
+  };
+  const recording = monitorMicrophone({ getAudioTracks: () => [] }, controller.signal, {
+    analyze,
+    readLevel: () => decibels,
+    onPhase: (phase, segment) => phases.push([phase, segment]),
+    onResult: () => controller.abort(),
+  });
+  function advance(ms) {
+    for (let elapsed = 0; elapsed < ms; elapsed += 40) t.mock.timers.tick(40);
+  }
+  advance(1240);
+  assert.equal(stops, 1);
+  await Promise.resolve();
+  assert.equal(analyze.mock.callCount(), 0);
+
+  decibels = -24;
+  advance(3200);
+  decibels = -100;
+  advance(520);
+  decibels = -24;
+  advance(2800);
+  assert.equal(stops, 1);
+  decibels = -100;
+  advance(1400);
+  assert.equal(stops, 1);
+  advance(40);
+  assert.equal(stops, 2);
+  await recording;
+  assert.equal(analyze.mock.callCount(), 1);
+  assert.deepEqual(phases, [["recording", 1], ["queued", 1]]);
 });
 
 test("stopping while recording discards the segment", async t => {
