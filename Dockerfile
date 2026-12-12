@@ -21,8 +21,8 @@ RUN python -m pip install --no-cache-dir --index-url https://download.pytorch.or
 COPY backend/server.py backend/server.py
 COPY backend/api/ backend/api/
 COPY backend/src/ backend/src/
-COPY models/voice-checkpoints.json models/voice-checkpoints.json
-COPY models/checkpoints/ models/checkpoints/
+COPY models/ models/
+RUN python models/provision_checkpoints.py
 
 USER 65534:65534
 EXPOSE 8000

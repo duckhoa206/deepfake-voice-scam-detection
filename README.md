@@ -46,6 +46,10 @@ npm run dev
 
 Mở [127.0.0.1:5173](http://127.0.0.1:5173) hoặc địa chỉ Vite in ra. Chọn ảnh hoặc video, rồi bấm **Kiểm tra tệp**. Vite chuyển các request `/api` đến backend.
 
+## Thử bảo vệ cuộc gọi Meet
+
+Xem [cách cài tiện ích Chrome và chạy demo Meet](extension/README.md).
+
 ## Kiểm tra nhanh
 
 - Từ gốc repo, kiểm tra API bằng `curl --fail http://127.0.0.1:8000/api/health`. Kết quả là `{"status": "ok"}`.
@@ -56,13 +60,13 @@ Mở [127.0.0.1:5173](http://127.0.0.1:5173) hoặc địa chỉ Vite in ra. Ch�
 
 ## Triển khai trên Vercel
 
-Trong project `ai-scam-ute`, chọn **Root Directory** là `frontend` và **Production Branch** là `main`. [`frontend/vercel.mjs`](frontend/vercel.mjs) cấu hình Vite, `npm ci`, `npm run build` và thư mục đầu ra `dist`. Cấu hình này tắt tự deploy từ Git cho `frontend` và `main` để nhóm chủ động phát hành. [Cấu hình Git trên Vercel](https://vercel.com/docs/project-configuration/git-configuration)
+Đặt **Root Directory** của project Vercel là gốc repo và **Production Branch** là `main`. [`vercel.json`](vercel.json) định nghĩa hai service. `frontend` build Vite từ `frontend/`. `backend` dùng [Dockerfile](Dockerfile) ở gốc repo để đưa cả mã Python và tài nguyên mô hình vào cùng container. Đặt biến `PORT=8000` trên Vercel để khớp cổng HTTP của container.
 
-Đặt `BACKEND_URL` trong **Environment Variables** cho môi trường cần deploy. Giá trị là HTTPS origin của backend, ví dụ `https://api.example.com`. Vercel chuyển `/api/*` sang cùng đường dẫn trên backend. Để phân tích thật, dùng backend đã nạp checkpoint theo [hướng dẫn backend CPU](backend/api/README.md#chạy-và-triển-khai-cpu). Endpoint `/api/health` của [backend Vercel hiện có](https://ai-scam-ute-backend.vercel.app/api/health) xác nhận máy chủ phản hồi. Kiểm tra thêm `POST /api/analyze` với một mẫu hợp lệ để xác nhận suy luận.
+Trình duyệt gọi `/api/analyze` trên cùng tên miền. Vercel chuyển `/api/*` trực tiếp vào `backend`; các đường dẫn khác vào `frontend`. Các mô hình được nạp trong tiến trình Python. Hai service không gọi nhau qua URL nội bộ, nên cấu hình không khai báo binding. `BACKEND_URL` chỉ dùng khi chạy Vite riêng qua [proxy local](frontend/vite.config.js).
 
-Khi sẵn sàng, vào **Deployments → Create Deployment** và chọn commit trên `main`. Nếu deploy bằng CLI từ checkout `main`, chạy `npx vercel --cwd frontend deploy --prod` và chọn đúng project `ai-scam-ute` nếu CLI hỏi. [Tạo deployment từ Git ref](https://vercel.com/docs/git#creating-a-deployment-from-a-git-reference) · [Vercel CLI](https://vercel.com/docs/cli/deploy)
+Chạy `npx vercel@latest dev --local` ở gốc repo để thử routing hai service. Docker daemon phải đang chạy. Cấu hình cho phép Vercel tự deploy từ `main` và tắt tự deploy từ `frontend`. Kiểm tra **Settings → Environments → Production** đang theo dõi `main`. [Vercel Services](https://vercel.com/docs/services)
 
-Sau khi deploy, mở [web AI-Scam](https://ai-scam-ute.vercel.app), kiểm tra `/api/health` trên tên miền web rồi thử tải một tệp hoặc bật mic để xác nhận tuyến phân tích.
+Dockerfile tải và xác minh checkpoint khi build từ Git theo [hướng dẫn backend CPU](backend/api/README.md#chạy-và-triển-khai-cpu). Sau khi deploy, kiểm tra `GET /api/health` trên tên miền production rồi thử tải một ảnh rõ nét và một đoạn âm thanh có lời nói. Kiểm tra kết quả phân tích và, với âm thanh, trạng thái của từng nhánh trong `POST /api/analyze`. Health chỉ xác nhận API đang chạy.
 
 ## Kết quả thử mô hình trên clip mẫu
 

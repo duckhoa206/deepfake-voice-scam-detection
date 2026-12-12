@@ -1,9 +1,20 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import LiveCamera from "./LiveCamera";
+import RibbonBackground from "./RibbonBackground";
 import UploadAnalysis from "./UploadAnalysis";
 
 export default function App() {
   const [mode, setMode] = useState("live");
+  useEffect(() => {
+    function redirectMeet() {
+      if (location.hash !== "#quan-ly") return;
+      history.replaceState(history.state, "", location.pathname + location.search);
+      setMode("live");
+    }
+    redirectMeet();
+    window.addEventListener("hashchange", redirectMeet);
+    return () => window.removeEventListener("hashchange", redirectMeet);
+  }, []);
 
   return (
     <>
@@ -17,15 +28,14 @@ export default function App() {
         </div>
       </header>
       <main>
+        <RibbonBackground />
         {mode === "live" ? <LiveCamera /> : <UploadAnalysis />}
       </main>
       <footer className="site-footer">
         <div className="site-footer-inner">
-          <div>
-            <p className="competition-name">Hackathon 2026 | AI Defense &amp; Anti-Scam</p>
-            <p>Khoa Công nghệ Thông tin, Trường Đại học Công nghệ Kỹ thuật Thành phố Hồ Chí Minh</p>
-          </div>
-          <p className="team-credit">Đội thi <strong>Argon.ShipCODE</strong></p>
+          <p className="competition-name">Hackathon 2026 | AI Defense &amp; Anti-Scam</p>
+          <p className="team-credit"><strong>Argon.ShipCODE</strong></p>
+          <p className="site-footer-school">Khoa Công nghệ Thông tin, Trường Đại học Công nghệ Kỹ thuật Thành phố Hồ Chí Minh</p>
         </div>
       </footer>
     </>
