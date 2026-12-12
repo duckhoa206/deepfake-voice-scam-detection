@@ -1,6 +1,6 @@
-.page-content { width: min(62rem, calc(100% - 2.5rem)); margin: clamp(2rem, 7vw, 4.5rem) auto; }
-.intro { margin-bottom: 2rem; }
-.intro p { max-width: 40rem; }
+.page-content { width: var(--site-width); margin: clamp(1.25rem, 2.6vw, 2.5rem) auto 2rem; }
+.intro { margin-bottom: 1.25rem; }
+.intro p { max-width: 65ch; color: var(--muted); }
 
 .layout {
   display: grid;
@@ -9,7 +9,7 @@
   align-items: start;
 }
 
-.panel, .verification { padding: clamp(1.25rem, 4vw, 2rem); border-radius: 0.85rem; }
+.panel, .verification { min-width: 0; padding: clamp(.95rem, 2vw, 1.35rem); border-radius: 0.85rem; }
 .panel { border: 1px solid var(--line); background: var(--surface); }
 .verification { color: var(--accent); background: var(--accent-soft); }
 .verification .field-help { margin-top: 1rem; }
@@ -57,12 +57,6 @@
 .preview audio { display: block; width: 100%; }
 .audio-option { display: flex; align-items: center; gap: .65rem; min-height: 44px; margin-top: .75rem; cursor: pointer; }
 .audio-option input { width: 1.15rem; height: 1.15rem; margin: 0; flex: none; accent-color: var(--accent); }
-.analysis-details dl { margin: .75rem 0; }
-.analysis-details dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding-block: .45rem; border-bottom: 1px solid var(--line); }
-.analysis-details dd { margin: 0; font-weight: 700; }
-.analysis-details dd span { display: block; font-size: .85rem; font-weight: 400; }
-.analysis-details h3 { margin: .85rem 0 .25rem; font-size: 1rem; }
-.analysis-details ul { margin: 0; padding-left: 1.3rem; overflow-wrap: anywhere; }
 .progress { margin-top: 1rem; }
 .result {
   margin-top: 1rem;

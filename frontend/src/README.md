@@ -1,8 +1,9 @@
 # Mã giao diện
 
 - [`main.jsx`](main.jsx) khởi động React.
-- [`App.jsx`](App.jsx) mở thẳng màn hình kiểm tra cuộc gọi.
-- [`ProjectOverview.jsx`](ProjectOverview.jsx) và [`UploadAnalysis.jsx`](UploadAnalysis.jsx) lưu giao diện giới thiệu và kiểm tra tệp từ bản trước.
+- [`App.jsx`](App.jsx) mở màn hình kiểm tra cuộc gọi và chuyển giữa **Trực tiếp** và **Tải tệp**.
+- [`UploadAnalysis.jsx`](UploadAnalysis.jsx) chuẩn bị ảnh, video và âm thanh từ tệp rồi gửi tới `/api/analyze`.
+- [`ProjectOverview.jsx`](ProjectOverview.jsx) lưu phần giới thiệu từ bản trước.
 - [`LiveCamera.jsx`](LiveCamera.jsx) quản lý quyền riêng cho mic và camera, hiển thị cảnh báo và chạy kịch bản demo.
 - [`liveAudio.js`](liveAudio.js) ghi và gửi lần lượt từng đoạn âm thanh từ mic tới `/api/analyze`.
 - [`media.js`](media.js) trích các khung hình mẫu trong trình duyệt.

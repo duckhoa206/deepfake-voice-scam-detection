@@ -2,6 +2,8 @@
 
 [Health](health.py) trả `GET /api/health` → `{"status":"ok"}`. [Analyze](analyze.py) nhận `POST /api/analyze` với `Content-Type: application/json` và body tối đa 4 MiB.
 
+Xem [đầu ra frontend cho nhóm voice và hình ảnh](../../frontend/README.md#đầu-ra-frontend-cho-nhóm-voice-và-hình-ảnh) để biết FE gửi trường nào theo từng chế độ và cách xem payload trong trình duyệt.
+
 ## Request và response
 
 | Đầu vào | Ví dụ request rút gọn | Ví dụ kết quả |

@@ -1,6 +1,11 @@
+import "./analysis-details.css";
+
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 const seconds = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
-const reasonLabels = { request_otp: "Yêu cầu cung cấp mã OTP" };
+const reasonLabels = {
+  request_otp: "Yêu cầu cung cấp mã OTP",
+  request_transfer: "Yêu cầu chuyển tiền",
+};
 const branchLabels = {
   ok: "Đã phân tích",
   absent: "Không có dữ liệu",
@@ -10,7 +15,7 @@ const branchLabels = {
   error: "Lỗi phân tích",
 };
 
-function describeReason(code) {
+export function describeReason(code) {
   return Object.hasOwn(reasonLabels, code) ? reasonLabels[code] : code;
 }
 

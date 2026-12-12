@@ -1,15 +1,23 @@
+import { useState } from "react";
 import LiveCamera from "./LiveCamera";
+import UploadAnalysis from "./UploadAnalysis";
 
 export default function App() {
+  const [mode, setMode] = useState("live");
+
   return (
     <>
       <header className="topbar">
         <div className="topbar-inner">
           <a href="/" className="brand"><span className="brand-mark" aria-hidden="true" />AI-Scam</a>
+          <nav className="tool-nav" aria-label="Chế độ kiểm tra">
+            <button type="button" aria-pressed={mode === "live"} onClick={() => setMode("live")}>Trực tiếp</button>
+            <button type="button" aria-pressed={mode === "file"} onClick={() => setMode("file")}>Tải tệp</button>
+          </nav>
         </div>
       </header>
       <main>
-        <LiveCamera />
+        {mode === "live" ? <LiveCamera /> : <UploadAnalysis />}
       </main>
       <footer className="site-footer">
         <div className="site-footer-inner">

@@ -73,8 +73,28 @@ button:disabled { background: #e4eaeb; color: #52626a; cursor: default; }
 .topbar-inner {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
   min-height: 3.5rem;
+  padding-block: .25rem;
 }
+
+.tool-nav { display: flex; gap: .25rem; }
+
+.tool-nav button {
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: .4rem clamp(.55rem, 2vw, .85rem);
+  color: var(--surface);
+  background: transparent;
+  font-size: var(--text-secondary);
+}
+
+.tool-nav button:hover { background: #25465e; }
+.tool-nav button[aria-pressed="true"] { color: var(--preview); background: #77e2c9; }
+.tool-nav button:focus-visible { outline-color: #a5f1de; outline-offset: 1px; }
 
 .brand {
   display: inline-flex;
@@ -455,3 +475,50 @@ button:disabled { background: #e4eaeb; color: #52626a; cursor: default; }
   :root { --site-width: calc(100% - 2rem); }
   .viewfinder:has(.camera-toast) .viewfinder-content { align-self: end; }
 }
+
+.mic-signal {
+  margin-top: .75rem;
+  padding: .7rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  background: var(--accent-soft);
+}
+
+.mic-signal-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .15rem .8rem;
+}
+
+.mic-signal p { margin: .25rem 0 0; }
+
+.mic-signal meter {
+  display: block;
+  width: 100%;
+  height: .85rem;
+  margin-block: .4rem;
+  accent-color: var(--accent);
+}
+
+.mic-receipt { color: var(--accent-hover); font-weight: 600; }
+
+.studio .camera-analysis-toggle {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: .45rem;
+  gap: .65rem;
+}
+
+.camera-analysis-toggle input {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.live-results > div { margin-top: .75rem; }
+.live-results > div + div { padding-top: .75rem; border-top: 1px solid var(--line); }
+.live-results h3 { margin: 0; font-size: var(--text-body); }
