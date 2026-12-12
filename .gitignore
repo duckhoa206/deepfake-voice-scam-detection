@@ -11,7 +11,9 @@ dist/
 
 
 # AI model weights & local environment
-models/checkpoints/
+models/checkpoints/*
+!models/checkpoints/vi_whisper_probe.joblib
+!models/checkpoints/vi_scam_text_probe.joblib
 .venv/
 .agent/
 .agents/
@@ -19,6 +21,5 @@ models/checkpoints/
 # Dữ liệu và đầu ra thử nghiệm lưu cục bộ
 /data/raw/
 /data/processed/
-/models/checkpoints/
 /models/runs/
 
