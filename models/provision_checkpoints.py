@@ -92,8 +92,6 @@ def provision():
     if face_model not in ("xception", "dima806"):
         raise ValueError(f"Unknown FACE_MODEL: {face_model}")
     manifests = {}
-    if face_model == "xception":
-        provision_visual(XCEPTION_FILES)
     filenames = ["voice-checkpoints.json"]
     if face_model == "dima806":
         filenames.insert(0, "face-checkpoint.json")
@@ -101,6 +99,14 @@ def provision():
             provision_visual((YUNET_FILE,))
     for filename in filenames:
         manifests.update(json.loads((MODELS_DIR / filename).read_text(encoding="utf-8")))
+
+    # Validate bundled probes before starting any network downloads.
+    for repo, spec in manifests.items():
+        checksum = spec["sha256"]
+        if isinstance(checksum, str) and not matches(MODELS_DIR / "checkpoints" / repo, checksum):
+            raise RuntimeError(f"Missing or invalid bundled checkpoint: {repo}")
+    if face_model == "xception":
+        provision_visual(XCEPTION_FILES)
 
     for repo, spec in manifests.items():
         checksums = spec["sha256"]
