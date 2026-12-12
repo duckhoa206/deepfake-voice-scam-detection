@@ -1,10 +1,8 @@
-import { audioSampleRate, encodeAudioWav } from "./audio";
+import { encodeAudioWav } from "./audio";
+import { waitForNextSample } from "./liveAnalysis";
 
 const segmentMs = 5000;
-const requestTimeoutMs = 15000;
 const maxRetryMs = 30000;
-const unavailableEndpoint = new Set([400, 404, 405, 410, 413, 415, 422, 501]);
-const risks = new Set(["low", "uncertain", "high"]);
 
 function recordSegment(stream, signal) {
   return new Promise((resolve, reject) => {
@@ -57,78 +55,43 @@ function recordSegment(stream, signal) {
   });
 }
 
-function waitToRetry(ms, signal) {
-  return new Promise(resolve => {
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    }
-    const timer = setTimeout(done, ms);
-    signal.addEventListener("abort", done, { once: true });
-    if (signal.aborted) done();
-  });
-}
-
-async function analyzeSegment(audioWav, sessionSignal) {
-  const request = new AbortController();
-  const abort = () => request.abort();
-  sessionSignal.addEventListener("abort", abort, { once: true });
-  const timeout = setTimeout(abort, requestTimeoutMs);
-  try {
-    const response = await fetch("/api/analyze", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        media_type: "audio",
-        audio_wav: audioWav,
-        source_sample_rate_hz: audioSampleRate,
-      }),
-      signal: request.signal,
-    });
-    const data = await response.json().catch(() => null);
-    if (data?.status === "model_unavailable") return { status: "model_unavailable" };
-    if (data?.status === "invalid_media" || unavailableEndpoint.has(response.status) ||
-        (response.ok && response.headers.get("Content-Type")?.includes("text/html"))) {
-      return { status: "audio_unsupported" };
-    }
-    if (response.ok && data?.status === "insufficient_quality") return data;
-    const risk = data?.risk_level ?? data?.risk;
-    if (response.ok && data?.status === "analyzed" && risks.has(risk)) return { ...data, risk };
-    throw new Error("Unexpected audio analysis response");
-  } finally {
-    clearTimeout(timeout);
-    sessionSignal.removeEventListener("abort", abort);
-  }
-}
-
-export async function monitorMicrophone(stream, signal, onResult) {
+export async function monitorMicrophone(stream, signal, { analyze, onPhase, onResult }) {
+  const sourceRate = stream.getAudioTracks()[0]?.getSettings?.().sampleRate;
+  let segmentNumber = 0;
   let retryMs = segmentMs;
   while (!signal.aborted) {
+    segmentNumber += 1;
+    onPhase("recording", segmentNumber);
     let audioWav;
     try {
       const segment = await recordSegment(stream, signal);
       if (signal.aborted) return;
       audioWav = await encodeAudioWav(segment);
     } catch {
-      if (!signal.aborted) onResult({ status: "capture_error" });
+      if (!signal.aborted) onResult({ status: "capture_error" }, segmentNumber);
       return;
     }
     if (signal.aborted) return;
 
     let result;
     try {
-      result = await analyzeSegment(audioWav, signal);
+      onPhase("queued", segmentNumber);
+      result = await analyze({
+        media_type: "audio",
+        audio_wav: audioWav,
+        ...(Number.isInteger(sourceRate) && sourceRate > 0 ? { source_sample_rate_hz: sourceRate } : {}),
+      }, signal, () => onPhase("sending", segmentNumber));
     } catch {
       if (signal.aborted) return;
-      onResult({ status: "network_error" });
-      await waitToRetry(retryMs, signal);
+      onResult({ status: "network_error" }, segmentNumber);
+      await waitForNextSample(retryMs, signal);
       retryMs = Math.min(retryMs * 2, maxRetryMs);
       continue;
     }
     if (signal.aborted) return;
-    onResult(result);
-    if (result.status === "audio_unsupported" || result.status === "model_unavailable") return;
+    onResult(result, segmentNumber);
+    if (result.status === "unsupported" || result.status === "model_unavailable") return;
+    if (result.status === "busy") await waitForNextSample(retryMs, signal);
     retryMs = segmentMs;
   }
 }

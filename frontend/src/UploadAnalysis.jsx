@@ -1,21 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { extractFrames, getMediaType } from "./media";
 import AnalysisDetails from "./AnalysisDetails";
-import { audioSampleRate, encodeAudioWav, maxAudioSeconds } from "./audio";
+import { encodeAudioWav, maxAudioSeconds } from "./audio";
 import "./upload.css";
 
 const riskMessages = {
-  high: ["Mức nghi vấn cao", "Mô hình phát hiện dấu hiệu hình ảnh có thể đã bị giả mạo."],
-  uncertain: ["Chưa thể kết luận", "Dấu hiệu hình ảnh chưa đủ rõ để mô hình đưa ra đánh giá chắc chắn."],
+  high: ["Mức nghi vấn cao", "Mô hình phát hiện dấu hiệu đáng ngờ trong tệp."],
+  uncertain: ["Chưa thể kết luận", "Tệp có dấu hiệu cần xác minh thêm."],
   low: ["Mức nghi vấn thấp", "Mô hình phát hiện ít dấu hiệu bất thường. Bạn vẫn nên xác minh người gửi trước khi chuyển tiền."],
 };
 
 const resultMessages = {
   insufficient_quality: ["Chưa đủ chất lượng để đánh giá", "Hãy thử gửi ảnh hoặc clip gốc rõ hơn, có khuôn mặt nhìn thấy được."],
   model_unavailable: ["Chưa thể đánh giá deepfake", "Bản thử nghiệm đang chờ kết nối mô hình. Tệp này chưa có kết quả phân tích."],
-  invalid_media: ["Không đọc được tệp", "Hãy chọn lại ảnh JPG, PNG, WebP hoặc video MP4, MOV, WebM mà trình duyệt có thể mở."],
+  invalid_media: ["Không đọc được tệp", "Hãy chọn ảnh, video hoặc tệp âm thanh khác mà trình duyệt có thể mở."],
   payload_too_large: ["Dữ liệu ảnh quá lớn", "Hãy thử chọn phiên bản tệp có dung lượng nhỏ hơn."],
   network_error: ["Không gửi được yêu cầu", "Hãy kiểm tra kết nối mạng và thử lại."],
+  busy: ["Máy chủ đang bận", "Hãy thử kiểm tra lại sau vài giây."],
   audio_decode_error: ["Không đọc được âm thanh", "Dùng tệp âm thanh mà trình duyệt hỗ trợ hoặc tắt tùy chọn gửi tiếng nếu bạn chỉ muốn kiểm tra hình ảnh trong video."],
   clip_too_long: ["Tệp dài quá 30 giây", "Cắt đoạn cần kiểm tra xuống tối đa 30 giây rồi thử lại."],
 };
@@ -35,10 +36,13 @@ function getResultMessage(result) {
 }
 
 export default function UploadAnalysis() {
+  const pending = useRef(null);
   const [selection, setSelection] = useState(null);
   const [includeAudio, setIncludeAudio] = useState(false);
   const [result, setResult] = useState(null);
   const [progress, setProgress] = useState("");
+
+  useEffect(() => () => pending.current?.abort(), []);
 
   useEffect(() => () => {
     if (selection) URL.revokeObjectURL(selection.url);
@@ -62,8 +66,10 @@ export default function UploadAnalysis() {
 
   async function analyze(event) {
     event.preventDefault();
-    if (!selection || progress) return;
+    if (!selection || pending.current) return;
 
+    const controller = new AbortController();
+    pending.current = controller;
     setResult(null);
     setProgress("Đang đọc tệp…");
     const hasAudio = selection.type === "audio" || (selection.type === "video" && includeAudio);
@@ -73,22 +79,24 @@ export default function UploadAnalysis() {
         payload.frames = await extractFrames(selection.url, selection.type, hasAudio ? maxAudioSeconds : Infinity);
       }
       if (hasAudio) payload.audio_wav = await encodeAudioWav(selection.file);
-      if (selection.type === "audio") payload.source_sample_rate_hz = audioSampleRate;
     } catch (error) {
+      if (controller.signal.aborted) return;
       const status = error.message === "clip_too_long" ? "clip_too_long"
         : error.message === "audio_decode_error" ? "audio_decode_error" : "invalid_media";
       setResult({ status, hasAudio });
       setProgress("");
+      pending.current = null;
       return;
     }
 
+    if (controller.signal.aborted) return;
     setProgress("Đang kiểm tra…");
     try {
       const response = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
       });
       if (response.status === 413) {
         setResult({ status: "payload_too_large", hasAudio });
@@ -97,16 +105,20 @@ export default function UploadAnalysis() {
       const data = await response.json();
       const risk = data.risk_level ?? data.risk;
       if (response.ok && data.status === "analyzed" && Object.hasOwn(riskMessages, risk)) {
-        setResult({ ...data, risk });
+        const faceResult = !hasAudio && !data.branches
+          ? { face_fake_score: data.score, branches: { face: "ok", voice: "absent", context: "absent" } }
+          : {};
+        setResult({ ...faceResult, ...data, risk });
       } else if (Object.hasOwn(resultMessages, data.status)) {
         setResult({ ...data, hasAudio });
       } else {
         throw new Error("Unexpected analysis response");
       }
     } catch {
-      setResult({ status: "network_error" });
+      if (!controller.signal.aborted) setResult({ status: "network_error" });
     } finally {
-      setProgress("");
+      pending.current = null;
+      if (!controller.signal.aborted) setProgress("");
     }
   }
 
@@ -117,7 +129,7 @@ export default function UploadAnalysis() {
     <div>
       <div className="page-content">
         <header className="intro">
-          <h2 className="tool-heading">Kiểm tra ảnh, video và âm thanh</h2>
+          <h1>Kiểm tra ảnh, video và âm thanh</h1>
           <p>Ai đó nhờ chuyển tiền qua ảnh, video hoặc tin nhắn thoại? Kiểm tra nội dung trước khi phản hồi.</p>
         </header>
 

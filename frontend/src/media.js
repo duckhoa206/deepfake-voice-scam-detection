@@ -50,6 +50,11 @@ function encodeFrame(source, width, height, canvas) {
   return canvas.toDataURL("image/jpeg", 0.9).split(",", 2)[1];
 }
 
+export function captureLiveFrame(video, canvas) {
+  if (!video || video.paused || video.readyState < 2) return null;
+  return encodeFrame(video, video.videoWidth, video.videoHeight, canvas);
+}
+
 export async function extractFrames(url, type, maxDuration = Infinity) {
   const canvas = document.createElement("canvas");
   if (type === "image") {
