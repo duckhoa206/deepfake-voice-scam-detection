@@ -31,6 +31,7 @@ from threadpoolctl import threadpool_limits
 from tqdm import tqdm
 
 MODELS_DIR = Path(__file__).resolve().parent
+P0_DEV_PATH = MODELS_DIR / "vi_scam_v3_p0_dev.tsv"
 sys.path.insert(0, str(MODELS_DIR.parent / "backend"))
 from src import voice_detector as voice
 
@@ -301,14 +302,20 @@ def main():
     started = perf_counter()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="Chỉ dùng hội thoại biên soạn")
+    parser.add_argument("--v3", action="store_true", help="Huấn luyện probe hành vi thử nghiệm trên CUDA")
     parser.add_argument("--batch-size", type=int, default=voice.E5_BATCH_SIZE)
     parser.add_argument("--threads", type=int, default=2)
-    parser.add_argument("--output", type=Path, default=voice.CHECKPOINTS / voice.SCAM_TEXT_PROBE)
+    parser.add_argument("--output", type=Path, help="Đường dẫn checkpoint, mặc định theo phiên bản")
     args = parser.parse_args()
     if min(args.batch_size, args.threads) < 1:
         parser.error("--batch-size and --threads must be positive")
     torch.set_num_threads(args.threads)
     torch.set_num_interop_threads(1)
+    if args.v3:
+        from vi_scam_behavior import train
+
+        train(args)
+        return
     curated_train, curated_validation = curated_examples()
     external = []
     if not args.offline:
@@ -347,7 +354,7 @@ def main():
         hybrid_scores.append(max(lexical or 0, semantic if list(voice._semantic_clauses(segments)) else 0))
     metrics = report(validation, validation_y, probabilities, np.asarray(hybrid_scores))
     revision = json.loads(voice.MANIFEST.read_text(encoding="utf-8"))[voice.EMBEDDING]["revision"]
-    save(args.output, {
+    save(args.output or voice.CHECKPOINTS / voice.SCAM_TEXT_PROBE, {
         "format": voice.SCAM_TEXT_FORMAT,
         "encoder_revision": revision,
         "weights": probe.weights,

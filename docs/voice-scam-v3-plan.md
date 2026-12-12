@@ -20,6 +20,10 @@
 | C1 | Codex | 20:45:30 → 20:45:46 | done | Chấm chỉ đọc bằng scorer v2. Ở cả 0,70 và 0,72, TP/FP/TN/FN = 2/0/8/6, đúng cả hai vế 2/8 cặp. Có 0/4 lượt đổi mức khi thay thực thể. Hai cặp PIN đều xếp lời bảo vệ PIN cao hơn lời hỏi lấy PIN. | D1 |
 | D1 | Codex | 20:46:20 → 20:47:35 | done | `POST /api/analyze` qua `LocalHandler` thật với hai fixture M4A giải mã sang WAV. Cả hai trả HTTP 200, `analyzed`, voice và context đều `ok`. Họp nhóm `low` (0,392363), tuyển dụng rủi ro `high` (0,916985). | D2 |
 | D2 | Codex | 20:47:39 → 20:48:20 | done | Bàn giao bảng điểm, giới hạn, hướng thử mic thật và giả thuyết về PIN. Kiểm lại SHA-256 các tệp được bảo vệ, in tóm tắt ra terminal. | Kết thúc P0 |
+| E1 | Codex | 20:54 → 21:00:29 | done | [Runner](../models/evaluate_vi_scam_text.py) trên 16 câu P0 và 40 câu validation cũ ở 0,70 và 0,72. Điểm v2 đầy đủ dùng làm mốc cho E2. | E2 |
+| E2 | Codex | 20:56 → 21:00:47 | done | 48 cặp train riêng, checkpoint v3 huấn luyện FP16 trên GTX 1650 Max-Q. P0 thêm 4 TP và 2 cặp đúng, nhưng thêm 2 FP. Validation thêm 3 TP, FP bằng v2. Backend 20/20, hai fixture HTTP đúng mức. | Giữ v2 cho demo |
+| F1 | Codex | 21:06 → 21:26 | blocked | Vite cổng 5173 chuyển tiếp `/api/health` thành công sang backend cổng 8000. PipeWire liệt kê hai đầu vào ALSA vật lý. Chưa có lượt `POST /api/analyze` từ người đọc hai câu trên laptop. | Thu hai câu qua mic laptop |
+| F2 | Codex | 21:06 → 21:26 | blocked | Đã chuẩn bị báo cáo, mã, TSV đối chứng và checkpoint v3 trong Git index. Còn thiếu kết quả F1 để chốt báo cáo, commit và push lên `feat/voice-and-deploy`. | Chốt sau kết quả F1 |
 
 ## Căn cứ và cách đo
 
@@ -102,12 +106,77 @@ Demo v2 qua hồi quy handler với hai fixture. Cần thử mic thật qua trì
 
 ## Giờ thứ hai · P1 — chỉ làm khi còn ngân sách
 
-- [ ] **E1 · Phút 60–70** Chọn một thử nghiệm theo C1, chẳng hạn so Dual-View với chỉ câu gốc. Cố định dữ liệu, ngưỡng và các thành phần khác. Nếu có người độc lập, nhờ chuẩn bị thêm vài cặp kín để kiểm tra sau khi khóa cấu hình.
-- [ ] **E2 · Phút 70–95** Chạy đối chứng trong script thử riêng, giữ nguyên bản demo. So với C1. Ưu tiên phương án tăng TP mà không tăng FP hoặc giảm FP mà không giảm TP, đồng thời số cặp đúng không giảm. Nếu có tập kín, chấm một lần và báo riêng.
+- [x] **E1 · Phút 60–70** Chọn một thử nghiệm theo C1, chẳng hạn so Dual-View với chỉ câu gốc. Cố định dữ liệu, ngưỡng và các thành phần khác. Nếu có người độc lập, nhờ chuẩn bị thêm vài cặp kín để kiểm tra sau khi khóa cấu hình.
+- [x] **E2 · Phút 70–95** Chạy đối chứng trong script thử riêng, giữ nguyên bản demo. So với C1. Ưu tiên phương án tăng TP mà không tăng FP hoặc giảm FP mà không giảm TP, đồng thời số cặp đúng không giảm. Nếu có tập kín, chấm một lần và báo riêng.
 - [ ] **F1 · Phút 95–110** Thử mic qua Vite → /api/analyze nếu có thiết bị. Đối chiếu lời chuẩn, transcript Whisper và kết quả API. Ghi rõ mic thật hay ảo, lỗi cắt câu, phiên âm và phân loại.
 - [ ] **F2 · Phút 110–120** Chốt bảng so sánh, cập nhật nhật ký và bàn giao cho đội. Giữ v2 cho demo. Chuyển việc dở dang vào backlog. **Dừng ở phút 120.**
 
 Việc thu dữ liệu diện rộng, huấn luyện backbone, đổi API và đánh giá nhiều engine chuyển sang sau cuộc thi. Đội phụ trách lịch diễn tập và nộp bài chung.
+
+### Kết quả P1 ngày 12/12/2026
+
+Run `voice-v3-p1-20261212-2054`, giờ Việt Nam UTC+7. HEAD `736f28c` trên `feat/voice-and-deploy`. Run dùng thay đổi cục bộ trong runner E1/E2, trainer, mô-đun hành vi và TSV đối chứng. Thư mục `models/runs/voice-v3-p1-20261212-2054/` chứa `e1-final.json`, `e2-final.json` và log tương ứng. JSON ghi điểm từng ca, các cặp đúng cả hai vế và các cặp có điểm scam cao hơn điểm thường. Bộ P0 đã dùng để hình thành giả thuyết, nên được báo cáo là dev chẩn đoán tách riêng khỏi train. Chưa có bộ kín mới.
+
+#### E1 · Ablation trên checkpoint v2
+
+Cả sáu cấu hình dùng cùng E5, checkpoint v2 đã xác minh checksum, tách mệnh đề như đường chạy v2 và lấy điểm cao nhất trong mỗi hội thoại. Hai hàng đầu dùng lại hệ số Logistic Regression hiện hành, vốn được fit trên embedding đã che thực thể. Hàng centroid/top-3 dùng cả bộ hiệu chỉnh theo chủ đề của checkpoint nên đo tác động của các thành phần đó cùng nhau. Hai hàng chẩn đoán tiếp theo thêm lần lượt tham chiếu OTP và bộ lọc phủ định v2. Hàng cuối thêm luật từ khóa.
+
+| Cấu hình | P0 TP / FP / TN / FN | P0 F1 | P0 đúng cả hai vế | Validation TP / FP / TN / FN | Validation F1 |
+|---|---:|---:|---:|---:|---:|
+| a · E5 + Logistic Regression, câu gốc | 6 / 3 / 5 / 2 | 0,706 | 3/8 (37,5%) | 12 / 3 / 19 / 6 | 0,727 |
+| b · Thêm masking / Dual-View | 6 / 3 / 5 / 2 | 0,706 | 3/8 (37,5%) | 12 / 3 / 19 / 6 | 0,727 |
+| c · Thêm centroid, top-3 và hiệu chỉnh | 1 / 1 / 7 / 7 | 0,200 | 1/8 (12,5%) | 8 / 1 / 21 / 10 | 0,593 |
+| c + tham chiếu OTP | 2 / 1 / 7 / 6 | 0,364 | 2/8 (25%) | 8 / 1 / 21 / 10 | 0,593 |
+| c + tham chiếu OTP + bộ lọc phủ định | 2 / 0 / 8 / 6 | 0,400 | 2/8 (25%) | 8 / 1 / 21 / 10 | 0,593 |
+| d · v2 đầy đủ, thêm luật từ khóa | 2 / 0 / 8 / 6 | 0,400 | 2/8 (25%) | 8 / 1 / 21 / 10 | 0,593 |
+
+Kết quả giống nhau ở hai ngưỡng 0,70 và 0,72. Bộ 40 hội thoại có 18 scam và 22 thường, không có ID cặp nên tỷ lệ đúng cả hai vế là N/A. Hàng v2 đầy đủ khớp nhãn 56/56 ca với scorer đọc trực tiếp ở cả hai ngưỡng, sai số điểm lớn nhất 0,0000061 (`parity.log`). Luật từ khóa không đổi nhãn trên hai tập. Tham chiếu OTP lấy lại một TP P0 và bộ lọc phủ định loại một FP P0. Dual-View không đổi nhãn ở hai ngưỡng đã kiểm tra.
+
+#### E2 · Đầu hành vi và rủi ro v3
+
+[TSV đối chứng](../models/vi_scam_v3_counterfactual_train.tsv) có 96 câu, mỗi lớp 48 câu, từ 18 đến 21 token tách theo khoảng trắng. Các cặp phủ yêu cầu mã bảo mật và hướng dẫn tự bảo vệ, ép giữ bí mật và xác minh, phí hoặc chuyển tiền đáng ngờ và thanh toán hoặc tuyển dụng minh bạch. Trainer kiểm tra trùng sau chuẩn hóa chữ hoa, dấu, dấu câu và khoảng trắng. Không có trùng với P0 hoặc validation. Cosine TF-IDF ký tự 3–5 gram cao nhất giữa dữ liệu mới và P0 là 0,275, với validation là 0,245.
+
+| Train | Token trung bình thường | Token trung bình scam | ROC-AUC chỉ dùng độ dài |
+|---|---:|---:|---:|
+| 121 câu train cũ, token khoảng trắng | 16,303 | 18,818 | 0,7347 |
+| 96 câu đối chứng, token khoảng trắng | 19,542 | 19,521 | 0,4907 |
+| Gộp 217 câu, token khoảng trắng | 17,667 | 19,146 | 0,6210 |
+| Gộp, có trọng số rủi ro, token khoảng trắng | 19,11 | 19,11 | 0,5000 |
+| Gộp, có trọng số rủi ro, token E5 | 26,150 | 26,569 | 0,5477 |
+
+Đầu rủi ro cân bằng histogram độ dài theo lớp bằng trọng số và có 187/217 câu mang trọng số dương. Phân phối token E5 gần nhau nhưng vẫn còn chênh lệch. E5 được giữ cố định, revision `614241f622f53c4eeff9890bdc4f31cfecc418b3`. Bảy Logistic Regression hành vi cân bằng lớp học trên 96 câu có nhãn. Đầu rủi ro dùng embedding và đầu ra hành vi, lấy đặc trưng ngoài fold cho các câu đối chứng bằng 5 fold nhóm theo ID cặp. Cả hai tầng dùng `C=30`, seed 42. V3 chấm toàn văn, giữ dấu hiệu phủ định trong đầu vào và bỏ các bước masking, prototype, tham chiếu OTP và luật trong cấu hình thử nghiệm.
+
+Huấn luyện offline với Torch 2.14.1+cu126, E5 FP16 trên GTX 1650 Max-Q, batch 128, tối đa 96 token, 2 luồng CPU. Train mất 10,12 giây, đỉnh CUDA cấp phát 264,5 MiB. Lượt train đầu trong sandbox thiếu CUDA. Lượt chạy ngoài sandbox ghi checkpoint riêng thành công. E1/E2 chấm cả hai phiên bản trên CPU FP32 để đối chiếu đường chạy demo.
+
+| Tập | Mô hình | TP | FP | TN | FN | F1 | Đúng cả hai vế |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| P0 · 16 câu | v2 | 2 | 0 | 8 | 6 | 0,400 | 2/8 |
+| P0 · 16 câu | v3 | 6 | 2 | 6 | 2 | 0,750 | 4/8 |
+| Validation · 40 câu | v2 | 8 | 1 | 21 | 10 | 0,593 | N/A |
+| Validation · 40 câu | v3 | 11 | 1 | 21 | 7 | 0,733 | N/A |
+
+Cả hai ngưỡng cho cùng bảng. Hai cặp PIN P06/P08 đã xếp yêu cầu lấy PIN cao hơn lời bảo mật. P06 đúng cả hai vế. P08 vẫn báo nhầm lời bảo mật, với điểm 0,728. P02 phát hiện vế ép giữ bí mật nhưng báo nhầm cả lời khuyên xác minh trước khi chuyển tiền (0,996). P01 bỏ sót yêu cầu OTP mà v2 phát hiện. V3 đã có đầu `warning_context`. Đầu này cho điểm 0,198 ở vế an toàn P02 và 0,621 ở vế an toàn P08. Hai lỗi cho thấy cả khả năng nhận diện lời khuyên lẫn cách đầu rủi ro sử dụng tín hiệu đó còn cần kiểm tra. Phép đo chưa tách riêng tác động của từ khóa, E5 cố định, dữ liệu mới và đầu hành vi.
+
+Điều kiện thay demo tại 0,70 yêu cầu tăng ít nhất 2 TP cộng gộp, TP không giảm và FP không tăng ở từng tập, thêm ít nhất 2 cặp P0 đúng cả hai vế. V3 vượt các mốc TP và số cặp nhưng vi phạm điều kiện FP trên P0. Quyết định giữ v2. Điểm dev từ văn bản chuẩn chưa đo lỗi Whisper hoặc hiệu quả trên người nói mới.
+
+#### Chạy lại và kiểm tra hồi quy
+
+```bash
+run=models/runs/voice-v3-p1-20261212-2054
+mkdir -p "$run"
+CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 .venv/bin/python models/evaluate_vi_scam_text.py --output "$run/e1-repeat.json"
+HF_HUB_OFFLINE=1 .venv/bin/python models/train_vi_scam_text_head.py --v3 --offline --output "$run/vi_scam_text_probe_v3-repeat.joblib"
+CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 .venv/bin/python models/evaluate_vi_scam_text.py --v3-checkpoint "$run/vi_scam_text_probe_v3-repeat.joblib" --output "$run/e2-repeat.json"
+PYTHONPATH=backend HF_HUB_OFFLINE=1 .venv/bin/python -m unittest discover -s backend/tests -v
+```
+
+- Unittest đạt 20/20 trong 31,916 giây. Chạy lại script D1 qua `LocalHandler` trên CPU với cùng hai WAV và flags môi trường của P0. Cả hai request HTTP 200, `analyzed`, voice và context cùng `ok`. Họp nhóm `low` (0,392363), tuyển dụng rủi ro `high` (0,916985). Log ở `unittest.log` và `api.log` trong thư mục run. Chưa thử mic thật trong P1.
+- SHA-256 của hai TSV cũ, checkpoint v2 và manifest khớp P0. `voice_detector.py`, `detector.py` và `api/analyze.py` khớp trạng thái trước P1. Checkpoint thử nghiệm lưu cục bộ tại `models/checkpoints/vi_scam_text_probe_v3.joblib`.
+
+| Tệp P1 | SHA-256 |
+|---|---|
+| `models/vi_scam_v3_counterfactual_train.tsv` | `a906b4b189644ce00e2cd3cafe8649dab17c37915c323a925764344c5fe9f955` |
+| `models/checkpoints/vi_scam_text_probe_v3.joblib` | `706dd499bd7c94192af2e643e93cb08acc1fd9a4a9c2f0c8d6ab2406e5b2dc0f` |
 
 ## Backlog v3 sau hackathon
 
