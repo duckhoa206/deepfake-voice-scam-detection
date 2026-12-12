@@ -1,0 +1,46 @@
+{
+  "result": [
+    {
+      "clip": "rtfs-real",
+      "status": 200,
+      "elapsed_ms": 2626,
+      "risk": "low",
+      "score": 0.009955274445625642,
+      "frames_scored": 6,
+      "ui": "M\u1ee9c nghi v\u1ea5n th\u1ea5p"
+    },
+    {
+      "clip": "rtfs-fake",
+      "status": 200,
+      "elapsed_ms": 2614,
+      "risk": "high",
+      "score": 0.9857232570648193,
+      "frames_scored": 6,
+      "ui": "M\u1ee9c nghi v\u1ea5n cao"
+    },
+    {
+      "clip": "external-real",
+      "status": 200,
+      "elapsed_ms": 1927,
+      "risk": "uncertain",
+      "score": 0.6223688258323818,
+      "frames_scored": 6,
+      "ui": "Ch\u01b0a th\u1ec3 k\u1ebft lu\u1eadn"
+    },
+    {
+      "clip": "external-inswapper",
+      "status": 200,
+      "elapsed_ms": 1781,
+      "risk": "high",
+      "score": 0.9548847526311874,
+      "frames_scored": 6,
+      "ui": "M\u1ee9c nghi v\u1ea5n cao"
+    }
+  ],
+  "live": {
+    "samples": 14,
+    "high": 14,
+    "p95_request_ms": 169
+  },
+  "errors": []
+}
