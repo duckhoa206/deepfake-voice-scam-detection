@@ -1,10 +1,21 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import MeetDashboard from "./MeetDashboard";
 import LiveCamera from "./LiveCamera";
 import RibbonBackground from "./RibbonBackground";
 import UploadAnalysis from "./UploadAnalysis";
 
 export default function App() {
   const [mode, setMode] = useState("live");
+  const [manage, setManage] = useState(() => location.hash === "#quan-ly");
+  useEffect(() => {
+    const update = () => setManage(location.hash === "#quan-ly");
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  function openMode(next) {
+    if (manage) location.hash = "";
+    setMode(next);
+  }
 
   return (
     <>
@@ -12,14 +23,15 @@ export default function App() {
         <div className="topbar-inner">
           <a href="/" className="brand"><span className="brand-mark" aria-hidden="true" />AI-Scam</a>
           <nav className="tool-nav" aria-label="Chế độ kiểm tra">
-            <button type="button" aria-pressed={mode === "live"} onClick={() => setMode("live")}>Trực tiếp</button>
-            <button type="button" aria-pressed={mode === "file"} onClick={() => setMode("file")}>Tải tệp</button>
+            <button type="button" aria-pressed={!manage && mode === "live"} onClick={() => openMode("live")}>Trực tiếp</button>
+            <button type="button" aria-pressed={!manage && mode === "file"} onClick={() => openMode("file")}>Tải tệp</button>
+            <button type="button" aria-pressed={manage} onClick={() => { location.hash = "quan-ly"; }}>Quản lý Meet</button>
           </nav>
         </div>
       </header>
       <main>
         <RibbonBackground />
-        {mode === "live" ? <LiveCamera /> : <UploadAnalysis />}
+        {manage ? <MeetDashboard /> : mode === "live" ? <LiveCamera /> : <UploadAnalysis />}
       </main>
       <footer className="site-footer">
         <div className="site-footer-inner">

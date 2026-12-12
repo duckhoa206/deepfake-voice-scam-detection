@@ -73,8 +73,13 @@ def provision():
         probe = manifests.pop(name, {})
         if probe.get("sha256"):
             if not matches(MODELS_DIR / "checkpoints" / name, probe["sha256"]):
-                raise RuntimeError(f"Missing or invalid local checkpoint: {name}")
+                raise RuntimeError(f"Missing or invalid bundled checkpoint: {name}")
             print(f"Verified local checkpoint {name}")
+    probe = manifests.pop(VI_PROBE, None)
+    if probe is not None:
+        if not matches(MODELS_DIR / "checkpoints" / VI_PROBE, probe["sha256"]):
+            raise RuntimeError(f"Missing or invalid bundled checkpoint: {VI_PROBE}")
+        print(f"Verified bundled checkpoint {VI_PROBE}")
 
     for repo, spec in manifests.items():
         revision = spec["revision"]

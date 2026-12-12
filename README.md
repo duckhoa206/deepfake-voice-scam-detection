@@ -46,6 +46,10 @@ npm run dev
 
 Mở [127.0.0.1:5173](http://127.0.0.1:5173) hoặc địa chỉ Vite in ra. Chọn ảnh hoặc video, rồi bấm **Kiểm tra tệp**. Vite chuyển các request `/api` đến backend.
 
+## Thử bảo vệ cuộc gọi Meet
+
+Xem [cách cài tiện ích Chrome và chạy demo Meet](extension/README.md).
+
 ## Kiểm tra nhanh
 
 - Từ gốc repo, kiểm tra API bằng `curl --fail http://127.0.0.1:8000/api/health`. Kết quả là `{"status": "ok"}`.

@@ -77,6 +77,7 @@ class VoiceResult:
     narrowband: bool
     context_audio: str = "original"
     vi_probe_score: float | None = None
+    voice_signal_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -875,6 +876,7 @@ def analyze_voice(
         voice = (vi_probe_score if voice is None
                  else VI_PROBE_WEIGHT * vi_probe_score + (1 - VI_PROBE_WEIGHT) * voice)
         branches["voice"] = "ok"
+    voice_signal_score = voice
     # The API uses the maximum branch score and starts high risk at 0.70.
     if voice is not None and context is not None and context < BENIGN_INTENT_THRESHOLD:
         voice = min(voice, BENIGN_VOICE_SCORE_CAP)
@@ -887,5 +889,5 @@ def analyze_voice(
     return VoiceResult(
         status, voice, context, branches, tuple(dict.fromkeys(item.rule for item in evidence)),
         evidence, interval, audio.wav_frames / audio.wav_rate, source_rate, source_rate <= 8000,
-        "harmochrono" if isolated is not None else "original", vi_probe_score,
+        "harmochrono" if isolated is not None else "original", vi_probe_score, voice_signal_score,
     )
