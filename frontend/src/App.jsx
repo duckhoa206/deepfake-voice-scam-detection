@@ -1,5 +1,6 @@
 import { useState } from "react";
 import LiveCamera from "./LiveCamera";
+import RibbonBackground from "./RibbonBackground";
 import UploadAnalysis from "./UploadAnalysis";
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
         </div>
       </header>
       <main>
+        <RibbonBackground />
         {mode === "live" ? <LiveCamera /> : <UploadAnalysis />}
       </main>
       <footer className="site-footer">
