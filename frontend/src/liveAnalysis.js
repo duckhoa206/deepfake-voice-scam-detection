@@ -31,7 +31,9 @@ async function requestAnalysis(payload, signal) {
     if (response.ok && data?.status === "analyzed" && risks.has(risk)) return { ...data, risk };
     if (response.ok && data?.status === "insufficient_quality") return data;
     if (data?.status === "model_unavailable" || data?.status === "busy") return data;
-    if (data?.status === "invalid_media" || [400, 404, 405, 410, 413, 415, 422, 501].includes(response.status) ||
+    if (response.status === 413) return { status: "payload_too_large" };
+    if (data?.status === "invalid_media") return data;
+    if ([400, 404, 405, 410, 415, 422, 501].includes(response.status) ||
         (response.ok && response.headers.get("Content-Type")?.includes("text/html"))) {
       return { status: "unsupported" };
     }
@@ -47,8 +49,10 @@ export function createLiveAnalysisQueue() {
   return (payload, signal, onSend) => {
     const result = pending.then(() => {
       signal.throwIfAborted();
+      const body = typeof payload === "function" ? payload() : payload;
+      if (!body) return null;
       onSend?.();
-      return requestAnalysis(payload, signal);
+      return requestAnalysis(body, signal);
     });
     pending = result.catch(() => {});
     return result;

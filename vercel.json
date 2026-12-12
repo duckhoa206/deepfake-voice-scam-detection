@@ -3,7 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "frontend": false,
-      "main": false
+      "main": true
     }
   },
   "services": {

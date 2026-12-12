@@ -11,13 +11,11 @@ npm ci
 npm run dev
 ```
 
-Mở địa chỉ Vite để vào thẳng **Kiểm tra trong cuộc gọi**. Mic và camera đều tắt khi mở trang. Bật riêng từng thiết bị rồi cấp quyền khi trình duyệt hỏi. **Tùy chọn kiểm tra** mở sẵn bên cạnh khung xem trước trên máy tính và nằm bên dưới trên điện thoại. Tại đây bạn có thể chọn camera thật, camera ảo hoặc **Chạy demo không cần thiết bị** với kịch bản âm thanh hay video. Bấm **Dừng kiểm tra** để tắt hai thiết bị hoặc dừng demo. Trình duyệt yêu cầu HTTPS hoặc localhost để truy cập mic và camera.
+Mở địa chỉ Vite để vào **Kiểm tra trong cuộc gọi**. Mic và camera đều tắt khi mở trang. Chọn **Bật mic và phân tích** hoặc **Bật camera và phân tích**, rồi cấp quyền khi trình duyệt hỏi. Có thể chọn camera thật hoặc camera ảo trong **Thiết bị đầu vào**. Bấm **Dừng kiểm tra** để tắt cả hai thiết bị. Truy cập qua HTTPS hoặc localhost.
 
-Khi bật mic, hãy nói thử để xem vạch **Tín hiệu mic** thay đổi. Trình duyệt gửi lần lượt các đoạn khoảng 5 giây tới `/api/analyze` và ghi số đoạn khi máy chủ phản hồi. Đầu vào là mic của thiết bị. Trang không lưu, phát lại hay thu trực tiếp tiếng từ ứng dụng gọi.
+Khi bật mic, nói thử để xem vạch **Tín hiệu mic** thay đổi. Trình duyệt ghi từng đoạn khoảng 4 giây, tiếp tục thu khi máy chủ đang phân tích và hiện số đoạn đã nhận phản hồi. Nếu xử lý chậm, trình duyệt giữ đoạn hoàn chỉnh mới nhất đang chờ, nên số đoạn có thể nhảy. Đầu vào là mic của thiết bị. Trang không lưu, phát lại hay thu trực tiếp tiếng từ ứng dụng gọi.
 
-Bật camera để xem trước. Chọn thêm **Phân tích khung hình camera** để gửi từng lô hai ảnh JPEG tới cùng API. Kết quả âm thanh và hình ảnh hiện riêng. Mốc bằng chứng âm thanh tính từ đầu đoạn được ghi trên kết quả.
-
-Cảnh báo âm thanh xuất hiện khi máy chủ trả mức nghi vấn cao. Backend nhận WAV PCM16 từ mic và cần checkpoint cục bộ để phân tích. Nếu máy chủ báo mô hình chưa sẵn sàng, giao diện báo lý do và tắt mic. Có thể xem trước cảnh báo qua chế độ mô phỏng. [Hợp đồng API và hướng dẫn chuẩn bị checkpoint](../backend/api/README.md)
+Khi bật camera, trình duyệt vừa xem trước vừa lấy một khung JPEG mới ngay khi đến lượt gửi. Khi máy chủ xử lý nhanh, các lượt camera cách nhau khoảng 2 giây. Mic và camera dùng chung hàng chờ một request đang xử lý để tránh báo bận. Kết quả hình ảnh và âm thanh xuất hiện riêng. Mốc bằng chứng âm thanh tính từ đầu đoạn tương ứng. Cảnh báo đỏ xuất hiện khi máy chủ trả mức nghi vấn cao. Backend cần checkpoint để suy luận. [Chuẩn bị checkpoint và chạy backend](../backend/api/README.md#chạy-và-triển-khai-cpu)
 
 Chọn **Tải tệp** ở thanh đầu trang để kiểm tra ảnh, video hoặc âm thanh. Với video, bật **Gửi kèm tiếng trong video** nếu cần phân tích cả tiếng.
 
@@ -29,10 +27,10 @@ Handler giải mã `audio_wav` và chuyển byte WAV vào [`analyze_voice`](../b
 
 | Nguồn | `media_type` | Trường gửi cho backend |
 | --- | --- | --- |
-| Mic trực tiếp | `audio` | `audio_wav`, khoảng 5 giây mỗi đoạn. `source_sample_rate_hz` chỉ có khi trình duyệt cung cấp tần số gốc của mic. |
+| Mic trực tiếp | `audio` | `audio_wav`, khoảng 4 giây mỗi đoạn. `source_sample_rate_hz` chỉ có khi trình duyệt cung cấp tần số gốc của mic. |
 | Tệp âm thanh | `audio` | `audio_wav`, tối đa 30 giây. |
 | Ảnh tải lên | `image` | `frames`, một ảnh JPEG. |
-| Camera trực tiếp có bật phân tích | `video` | `frames`, hai ảnh JPEG mỗi lô. |
+| Camera trực tiếp | `image` | `frames`, một ảnh JPEG lấy lúc gửi. |
 | Video tải lên | `video` | `frames`, sáu ảnh JPEG lấy rải đều trong video. |
 | Video tải lên có bật gửi tiếng | `video` | `frames` và `audio_wav` trong cùng request. Video tối đa 30 giây. |
 
