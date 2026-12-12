@@ -37,11 +37,6 @@ export function meetRoom(url) {
   }
 }
 
-export function dashboardOrigin(tabUrl, localApi = defaults.localApi) {
-  if (tabUrl === local || tabUrl?.startsWith(`${local}/`)) return local;
-  return localApi && meetRoom(tabUrl) ? local : production;
-}
-
 export function hasScamIntent(data) {
   const rules = data.reason_codes ?? [];
   return data.status === "analyzed" && data.branches?.context === "ok"

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI-Scam cho Google Meet</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header>
+    <img src="shield.png" alt="" width="32" height="32">
+    <h1>AI-Scam cho Google Meet</h1>
+  </header>
+  <main>
+    <section aria-labelledby="call-title">
+      <div class="heading">
+        <h2 id="call-title">Cuộc gọi</h2>
+        <span id="server" class="tag" hidden></span>
+      </div>
+      <p id="status" role="status">Đang kiểm tra tab hiện tại…</p>
+      <div class="actions">
+        <button id="start" class="primary" hidden>Bảo vệ cuộc gọi này</button>
+        <button id="stop" class="stop" hidden>Dừng bảo vệ</button>
+        <button id="pick" hidden>Chọn ô người đối diện</button>
+      </div>
+      <p id="consent" class="muted" hidden>Hãy xin phép người tham gia trước khi gửi tiếng hoặc hình từ Meet tới máy chủ phân tích.</p>
+      <p id="feedback" role="status" hidden></p>
+      <p id="image-status" hidden></p>
+      <div id="audio" hidden>
+        <label for="audio-meter">Mức tiếng từ tab Meet</label>
+        <meter id="audio-meter" min="0" max="0.05" value="0"></meter>
+        <p id="audio-status" class="muted"></p>
+        <p id="audio-result"></p>
+        <p id="audio-details" class="muted"></p>
+        <h3>Đoạn âm thanh gần đây</h3>
+        <p id="segments-empty" class="muted">Đang chờ đoạn đầu tiên.</p>
+        <ol id="segments"></ol>
+      </div>
+    </section>
+    <section aria-label="Cài đặt">
+      <details id="settings" open>
+        <summary>Cài đặt</summary>
+        <p id="settings-note" class="muted" hidden>Áp dụng từ lần bật bảo vệ tiếp theo.</p>
+        <fieldset id="sources">
+          <legend>Nguồn phân tích</legend>
+          <label class="option"><input id="use-audio" type="checkbox"> Tiếng từ tab Meet</label>
+          <label class="option"><input id="use-video" type="checkbox"> Ô video đã chọn</label>
+        </fieldset>
+        <label class="option"><input id="enhance" type="checkbox"> Lọc nhiễu lời nói (HarmoChrono)</label>
+        <label class="option" for="backend">Máy chủ phân tích</label>
+        <select id="backend">
+          <option value="local">Local</option>
+          <option value="production">Vercel</option>
+        </select>
+      </details>
+    </section>
+    <section aria-labelledby="history-title">
+      <h2 id="history-title">Lịch sử cảnh báo</h2>
+      <div class="actions history-actions">
+        <button id="test">Thử thông báo</button>
+        <button id="clear" hidden>Xóa lịch sử</button>
+      </div>
+      <p id="history-empty" class="muted">Chưa có cảnh báo.</p>
+      <ul id="history"></ul>
+    </section>
+  </main>
+  <template id="segment-template">
+    <li><details>
+      <summary><span class="segment-number"></span><small class="range"></small><span class="result"></span></summary>
+      <p class="scores muted"></p>
+    </details></li>
+  </template>
+  <template id="event-template">
+    <li><strong></strong><p></p><time class="muted"></time></li>
+  </template>
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>
