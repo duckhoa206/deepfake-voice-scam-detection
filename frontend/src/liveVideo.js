@@ -1,7 +1,7 @@
 import { waitForNextSample } from "./liveAnalysis";
 import { captureLiveFrame } from "./media";
 
-const sampleIntervalMs = 2000;
+const sampleIntervalMs = 500;
 const frameReadyRetryMs = 125;
 export const terminalCameraResults = new Set(["model_unavailable", "unsupported", "invalid_media", "payload_too_large"]);
 

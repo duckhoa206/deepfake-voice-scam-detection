@@ -22,13 +22,25 @@ LOAD_LOCK = Lock()
 
 @cache
 def _load_detector():
-    face_model = getenv("FACE_MODEL", "dima806")
+    face_model = getenv("FACE_MODEL", "xception")
     if face_model == "xception":
         from src.xception import load_detector
 
-        return load_detector(CHECKPOINTS)
+        return load_detector(CHECKPOINTS, padding=float(getenv("FACE_PADDING", "0")))
     if face_model != "dima806":
         raise ValueError(f"Unknown FACE_MODEL: {face_model}")
+
+    face_input = getenv("FACE_INPUT", "full_frame")
+    if face_input not in ("full_frame", "face_crop"):
+        raise ValueError(f"Unknown FACE_INPUT: {face_input}")
+    cropper = None
+    if face_input == "face_crop":
+        from src.face_crop import YuNetFaceCropper
+
+        cropper = YuNetFaceCropper(
+            CHECKPOINTS / "yunet/face_detection_yunet_2023mar.onnx",
+            padding=float(getenv("FACE_PADDING", "0.15")),
+        )
 
     for name in REQUIRED_FILES:
         if not (CHECKPOINT / name).is_file():
@@ -47,6 +59,10 @@ def _load_detector():
         raise ValueError(f"Unexpected id2label: {model.config.id2label}")
 
     def predict(image):
+        if cropper is not None:
+            image = cropper.crop(image)
+            if image is None:
+                return None
         with torch.inference_mode():
             inputs = processor(images=image.convert("RGB"), return_tensors="pt")
             return model(**inputs).logits.softmax(dim=-1)[0, 1].item()

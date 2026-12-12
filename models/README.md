@@ -6,6 +6,12 @@ Thư mục này dành cho mã xử lý mô hình, cấu hình, hướng dẫn t�
 
 Lưu trọng số cục bộ trong `models/checkpoints/` và đầu ra thử nghiệm trong `models/runs/`. Hai thư mục này đã được thêm vào `.gitignore`.
 
+## Face Detection và Face Crop trong backend
+
+Backend mặc định dùng **Xception + YuNet, padding 0%**. Camera gửi một khung mỗi 500 ms khi xử lý kịp và dùng điểm trực tiếp từng khung, với ngưỡng baseline 0,40 / 0,70. Chưa áp dụng EMA. Backend vẫn hỗ trợ dima806 với `FACE_INPUT=full_frame` làm baseline và `FACE_INPUT=face_crop` dùng YuNet. Xception cũng dùng chung bộ crop YuNet. `FACE_PADDING` đặt lề mỗi phía, mặc định 0% với Xception và 15% với dima806 crop, và có thể thử 0% / 15% / 30%. Bộ crop trả ảnh RGB cho processor riêng của từng classifier, cần đúng một mặt và giữ hộp trong biên ảnh. [Cách chạy và chuẩn bị checkpoint](../backend/api/README.md#thử-face-detection-và-face-crop-với-dima806)
+
+Khi đánh giá, cố định classifier, chế độ crop, padding và cách tổng hợp thời gian trước khi chọn hai ngưỡng trên validation. Kiểm tra kích thước và độ tương phản đầu vào hiện có là bước kiểm tra chất lượng cơ bản. Đánh giá độ mờ, chất lượng mặt, tổng hợp thời gian trên luồng trực tiếp và hiệu chỉnh hai ngưỡng còn cần kiểm chứng riêng. `VisualWindow` dưới đây hiện là công cụ tổng hợp và hiệu chỉnh offline.
+
 ## Chạy adapter dima806 trên CPU
 
 Chạy từ gốc repo bằng PowerShell với Python 3.12 và `uv`.

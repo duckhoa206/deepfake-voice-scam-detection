@@ -31,6 +31,7 @@ Cần Node.js 22.12 trở lên, npm và Python 3.11 trở lên. Dùng hai termin
 cd backend
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python ../models/provision_checkpoints.py
 .venv/bin/python server.py
 ```
 
@@ -46,7 +47,7 @@ npm run dev
 
 Mở [127.0.0.1:5173](http://127.0.0.1:5173) hoặc địa chỉ Vite in ra. Chọn ảnh hoặc video, rồi bấm **Kiểm tra tệp**. Vite chuyển các request `/api` đến backend.
 
-Để thử giao diện với Xception + YuNet trên CPU, dùng tùy chọn `FACE_MODEL=xception`. [Hướng dẫn chạy thử Xception + YuNet](backend/api/README.md#chạy-thử-xception--yunet)
+Cấu hình mặc định nhóm chọn là **Xception + YuNet, padding 0%, camera lấy một khung mỗi 500 ms**. Camera dùng điểm trực tiếp từng khung và ba mức baseline 0,40 / 0,70. [Hướng dẫn chạy thử Xception + YuNet](backend/api/README.md#chạy-thử-xception--yunet)
 
 ## Kiểm tra nhanh
 

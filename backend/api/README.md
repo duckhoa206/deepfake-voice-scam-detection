@@ -54,7 +54,7 @@ Với request có audio, `insufficient_quality` và `model_unavailable` trả sc
 
 Chạy theo [hướng dẫn ở gốc repo](../../README.md). Server đọc `HOST` (mặc định `127.0.0.1`), `PORT` (mặc định `8000`) và `MAX_CONCURRENCY` (mặc định `1`). `--port` ưu tiên hơn `PORT`. Server nạp checkpoint trước khi phục vụ HTTP. Dùng `PREWARM_MODELS=0` để nạp ở request đầu tiên.
 
-Dockerfile chạy `python models/provision_checkpoints.py` để tải checkpoint vào `models/checkpoints/`. Script kiểm tra revision và SHA-256 theo [manifest hình ảnh](../../models/face-checkpoint.json) và [manifest âm thanh](../../models/voice-checkpoints.json). Có thể chạy cùng lệnh từ gốc repo để chuẩn bị mô hình cho local. Script dùng lại các tệp đã khớp SHA-256. Git bỏ qua các tệp checkpoint. Container phân tích offline và lắng nghe trên `0.0.0.0:8000` theo mặc định.
+Dockerfile chạy `python models/provision_checkpoints.py` để tải checkpoint vào `models/checkpoints/`. Mặc định script chuẩn bị Xception + YuNet với SHA-256 ghim trong [script](../../models/provision_checkpoints.py), cùng [manifest âm thanh](../../models/voice-checkpoints.json). `FACE_MODEL=dima806` chọn [manifest baseline dima806](../../models/face-checkpoint.json). Có thể chạy cùng lệnh từ gốc repo để chuẩn bị mô hình cho local. Script dùng lại các tệp đã khớp SHA-256. Git bỏ qua các tệp checkpoint. Container phân tích offline và lắng nghe trên `0.0.0.0:8000` theo mặc định.
 
 Build dừng nếu thiếu checkpoint hình ảnh hoặc AASIST-L. Nếu nguồn Whisper Base lỗi, build ghi cảnh báo `scam speech context unavailable` và API vẫn phân tích hình ảnh, đặc trưng giọng nói. Phản hồi âm thanh sẽ báo `branches.context: "model_unavailable"`. Có thể rebuild với cache tắt khi nguồn Whisper hoạt động lại.
 
@@ -66,6 +66,20 @@ curl --fail http://127.0.0.1:8000/api/health
 
 [Cấu hình Vercel Services](../../vercel.json) định tuyến thẳng vào container và giữ đường dẫn `/api`. Khi chạy Vite riêng, [proxy local](../../frontend/vite.config.js) chuyển cùng đường dẫn tới server Python.
 
+## Thử Face Detection và Face Crop với dima806
+
+Baseline dima806 toàn khung vẫn chạy bằng `FACE_MODEL=dima806 FACE_INPUT=full_frame`. Để thử YuNet trước khi đưa ảnh vào dima806, chạy từ gốc repo.
+
+```bash
+backend/.venv/bin/python -m pip install opencv-python-headless==5.1.0.95
+FACE_MODEL=dima806 FACE_INPUT=face_crop backend/.venv/bin/python models/provision_checkpoints.py
+FACE_MODEL=dima806 FACE_INPUT=face_crop FACE_PADDING=0.15 OMP_NUM_THREADS=4 backend/.venv/bin/python backend/server.py --port 8013
+```
+
+`FACE_INPUT` nhận `full_frame` hoặc `face_crop` cho dima806. `FACE_PADDING` là phần lề mỗi phía so với chiều rộng và chiều cao hộp mặt. Có thể thử `0`, `0.15`, `0.30` trên cùng bộ ảnh. YuNet cần đúng một khuôn mặt ở ngưỡng dò 0,8. Khung không có mặt, có nhiều mặt hoặc hộp không hợp lệ trả điểm rỗng. API trả `insufficient_quality` khi mọi khung đều không dùng được. Lỗi tải detector hoặc checkpoint trả `model_unavailable` qua luồng xử lý lỗi hiện có.
+
+Frontend chạy với `BACKEND_URL=http://127.0.0.1:8013 npm run dev` trong thư mục `frontend/`. Các lượt so sánh cần ghi model, `FACE_INPUT`, `FACE_PADDING` và phiên bản OpenCV. Ngưỡng 0,40 / 0,70 là baseline trong bước này. Ngưỡng mới cần được hiệu chỉnh trên validation sau khi chốt preprocessing và tổng hợp thời gian.
+
 ## Chạy thử Xception + YuNet
 
 Từ gốc repo, dùng môi trường backend đã cài `backend/requirements.txt`. Phiên bản OpenCV dưới đây khớp với bản phát lại SWAN-DF.
@@ -73,7 +87,7 @@ Từ gốc repo, dùng môi trường backend đã cài `backend/requirements.tx
 ```bash
 backend/.venv/bin/python -m pip install opencv-python-headless==5.1.0.95
 backend/.venv/bin/python models/provision_checkpoints.py --xception
-FACE_MODEL=xception OMP_NUM_THREADS=4 backend/.venv/bin/python backend/server.py --port 8011
+OMP_NUM_THREADS=4 backend/.venv/bin/python backend/server.py --port 8011
 ```
 
 Trong terminal khác, từ gốc repo, chạy `cd frontend && npm ci && BACKEND_URL=http://127.0.0.1:8011 npm run dev`. Mở địa chỉ Vite in ra, rồi chọn **Trực tiếp** hoặc **Tải tệp**.
@@ -81,3 +95,7 @@ Trong terminal khác, từ gốc repo, chạy `cd frontend && npm ci && BACKEND_
 Để thử cả mic, tải thêm checkpoint âm thanh bằng `backend/.venv/bin/python models/provision_checkpoints.py`.
 
 Mỗi khung hình cần đúng một khuôn mặt do YuNet phát hiện. Khi mọi khung đều thiếu khuôn mặt dùng được, nhánh hình ảnh trả `insufficient_quality`. Checkpoint Xception của DeepfakeBench dùng giấy phép CC BY-NC 4.0 và cấu hình này dành cho thử nghiệm phi thương mại. [Báo cáo SWAN-DF](../../models/reports/swan-four-models/README.md) · [Checkpoint DeepfakeBench](https://github.com/SCLBD/DeepfakeBench/releases/tag/v1.0.1) · [Giấy phép DeepfakeBench](https://github.com/SCLBD/DeepfakeBench/blob/main/LICENSE)
+
+**Cấu hình mặc định nhóm chọn** là Xception + YuNet, `FACE_PADDING=0` (không thêm lề), đúng một khuôn mặt, resize 256 × 256. Camera đặt chu kỳ gửi 500 ms (mục tiêu 2 FPS khi xử lý kịp), dùng điểm trực tiếp từng khung, chưa áp dụng EMA. Mic và camera vẫn dùng chung hàng chờ nên tốc độ thực tế phụ thuộc tải máy. Hai ngưỡng 0,40 / 0,70 giữ làm baseline, chưa phải ngưỡng đã hiệu chỉnh cho cấu hình này. Video tải lên nhiều khung vẫn tổng hợp điểm theo công thức đã mô tả.
+
+Xception đọc `FACE_PADDING` nếu cần chạy đối chứng. Để tái lập pilot SWAN-DF cũ có padding 15%, đặt rõ `FACE_MODEL=xception FACE_PADDING=0.15`.

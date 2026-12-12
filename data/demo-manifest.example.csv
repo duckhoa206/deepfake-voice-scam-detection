@@ -1,0 +1,5 @@
+clip_id,path,person_id,source_id,split,fake_start_ms,fake_end_ms,swap_person_id
+src001-real,clips/src001-real.mp4,p001,src001,dev,,,
+src001-replay,clips/src001-replay.mp4,p001,src001,dev,4000,7000,p002
+src002-real,clips/src002-real.mp4,p003,src002,test,,,
+src002-replay,clips/src002-replay.mp4,p003,src002,test,4000,7000,p004
