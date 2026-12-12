@@ -3,6 +3,7 @@ import { waitForNextSample } from "./liveAnalysis";
 
 const segmentMs = 5000;
 const maxRetryMs = 30000;
+export const terminalMicResults = new Set(["model_unavailable", "unsupported", "invalid_media", "payload_too_large", "capture_error"]);
 
 function recordSegment(stream, signal) {
   return new Promise((resolve, reject) => {
@@ -90,7 +91,7 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
     }
     if (signal.aborted) return;
     onResult(result, segmentNumber);
-    if (result.status === "unsupported" || result.status === "model_unavailable") return;
+    if (terminalMicResults.has(result.status)) return;
     if (result.status === "busy") await waitForNextSample(retryMs, signal);
     retryMs = segmentMs;
   }

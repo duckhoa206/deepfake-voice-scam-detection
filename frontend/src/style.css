@@ -109,15 +109,15 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   justify-content: space-between;
   flex-wrap: wrap;
   gap: .25rem .75rem;
-  min-height: 3.5rem;
-  padding-block: .25rem;
+  min-height: 4.75rem;
+  padding-block: .5rem;
 }
 
 .tool-nav {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   align-self: stretch;
-  margin-block: -.25rem;
+  margin-block: -.5rem;
 }
 
 .tool-nav button {
@@ -128,7 +128,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   border-radius: 0;
   color: var(--muted);
   background: transparent;
-  font-size: var(--text-secondary);
+  font-size: var(--text-body);
   line-height: 1.4;
   white-space: nowrap;
 }
@@ -142,7 +142,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   align-items: center;
   gap: .55rem;
   min-height: 44px;
-  font-size: var(--text-section);
+  font-size: clamp(1.2rem, 1.1rem + .5vw, 1.5rem);
   font-weight: 600;
   text-decoration: none;
 }
@@ -150,8 +150,8 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
 .brand-mark {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   color: var(--accent-ink);
   background: var(--accent);
   border-radius: var(--radius-control);
@@ -191,17 +191,6 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--surface);
-}
-
-.demo-tag {
-  display: inline-block;
-  margin-bottom: .55rem;
-  padding: .15rem .5rem;
-  border-radius: var(--radius-control);
-  background: var(--warning-bg);
-  color: var(--warning-ink);
-  font-size: var(--text-secondary);
-  font-weight: 600;
 }
 
 .viewfinder {
@@ -263,8 +252,6 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
 
 .camera-options { background: var(--settings-surface); }
 
-.camera-options summary { border-bottom: 1px solid var(--line); }
-.camera-options:not([open]) summary { border-bottom-color: transparent; }
 
 .camera-icon {
   position: relative;
@@ -287,32 +274,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   clip-path: polygon(0 30%, 100% 0, 100% 100%, 0 70%);
 }
 
-.camera-options summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .65rem;
-  min-height: 44px;
-  padding-block: .25rem;
-  color: var(--ink);
-  font-size: var(--text-section);
-  line-height: 1.35;
-  font-weight: 600;
-  cursor: pointer;
-  list-style: none;
-}
 
-.camera-options summary::-webkit-details-marker { display: none; }
-.camera-options summary::after {
-  content: "";
-  width: .5em;
-  height: .5em;
-  flex: none;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  rotate: -45deg;
-}
-.camera-options[open] summary::after { rotate: 45deg; }
 .options-fields { display: grid; gap: .8rem; margin-top: .5rem; }
 
 .studio label {
@@ -422,19 +384,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   color: var(--ink);
 }
 
-.studio .secondary {
-  min-height: 48px;
-  margin-top: 1rem;
-  padding: .55rem .75rem;
-  border: 1px solid transparent;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: var(--text-body);
-  line-height: 1.4;
-}
 
-.studio .secondary:hover { background: var(--accent-hover); }
-.demo-device-help { margin-top: .5rem; color: var(--muted); font-size: var(--text-secondary); }
 
 .camera-status-text {
   position: absolute;
@@ -480,8 +430,6 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
 .camera-error { color: var(--danger-ink); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .camera-options summary::after { transition: rotate 180ms cubic-bezier(.22, 1, .36, 1); }
-
   .camera-toast {
     animation: camera-feedback 180ms cubic-bezier(.22, 1, .36, 1) both;
   }
@@ -496,7 +444,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   border-top: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
-  font-size: var(--text-secondary);
+  font-size: var(--text-body);
 }
 
 .site-footer-inner {
@@ -505,7 +453,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   justify-content: space-between;
   align-items: baseline;
   gap: .35rem 1.25rem;
-  padding-block: .7rem;
+  padding-block: 1.15rem;
 }
 
 .site-footer p { margin: 0; }
@@ -520,7 +468,6 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   gap: .25rem .75rem;
   margin-bottom: .75rem;
 }
-.camera-heading .demo-tag { margin-bottom: 0; }
 .camera-state { color: var(--muted); font-size: var(--text-secondary); }
 .camera-state[data-active="true"] { color: var(--safe); font-weight: 600; }
 
@@ -561,21 +508,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
 
 .mic-receipt { color: var(--safe); font-weight: 600; }
 
-.studio .camera-analysis-toggle {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  margin-top: .45rem;
-  gap: .65rem;
-}
 
-.camera-analysis-toggle input {
-  flex: none;
-  width: 1.2rem;
-  height: 1.2rem;
-  margin: 0;
-  accent-color: var(--accent);
-}
 
 .live-results > div { margin-top: .75rem; }
 .live-results > div + div { padding-top: .75rem; border-top: 1px solid var(--line); }

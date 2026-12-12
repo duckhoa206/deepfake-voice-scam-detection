@@ -1,6 +1,8 @@
 import { waitForNextSample } from "./liveAnalysis";
 import { captureLiveFrame } from "./media";
 
+export const terminalCameraResults = new Set(["model_unavailable", "unsupported", "invalid_media", "payload_too_large"]);
+
 export async function monitorCamera(video, signal, analyze, onResult) {
   const canvas = document.createElement("canvas");
   while (!signal.aborted) {
@@ -13,7 +15,7 @@ export async function monitorCamera(video, signal, analyze, onResult) {
         const result = await analyze({ media_type: "video", frames: [first, second] }, signal);
         if (signal.aborted) return;
         onResult(result);
-        if (result.status === "model_unavailable" || result.status === "unsupported") return;
+        if (terminalCameraResults.has(result.status)) return;
       }
     } catch {
       if (signal.aborted) return;
