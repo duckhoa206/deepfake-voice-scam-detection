@@ -112,8 +112,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 
 .topbar {
-  border-bottom: 1px solid var(--line);
-  background: var(--canvas);
+  background: var(--ribbon-sky);
   color: var(--ink);
 }
 
@@ -128,33 +127,33 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   justify-content: space-between;
   flex-wrap: wrap;
   gap: .25rem .75rem;
-  min-height: 4.75rem;
+  min-height: clamp(3.75rem, 7vw, 4.75rem);
   padding-block: .5rem;
 }
 
 .tool-nav {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  align-self: stretch;
-  margin-block: -.5rem;
+  display: flex;
+  gap: clamp(.25rem, 1.4vw, 1.25rem);
 }
 
 .tool-nav button {
   min-height: 44px;
   margin: 0;
   padding: .5rem clamp(.625rem, 2vw, 1rem);
-  border-block: 2px solid transparent;
-  border-radius: 0;
   color: var(--muted);
   background: transparent;
-  font-size: var(--text-body);
+  font-size: var(--text-secondary);
   line-height: 1.4;
   white-space: nowrap;
 }
 
-.tool-nav button:enabled:hover { color: var(--ink); background: var(--surface); }
-.tool-nav button[aria-pressed="true"] { border-block-end-color: var(--accent); color: var(--ink); }
-.tool-nav button:focus-visible { outline-offset: -5px; }
+.tool-nav button:enabled:hover { color: var(--ink); background: transparent; }
+.tool-nav button[aria-pressed="true"] {
+  color: var(--ink);
+  text-decoration: underline var(--accent);
+  text-underline-offset: .5em;
+}
+.tool-nav button:focus-visible { outline-offset: -2px; }
 
 .brand {
   display: inline-flex;
@@ -460,10 +459,12 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
 }
 
 .site-footer {
-  border-top: 1px solid var(--line);
-  background: var(--surface);
+  border-top: 1px solid transparent;
+  background:
+    linear-gradient(var(--ribbon-ridge-near), var(--canvas)) padding-box,
+    linear-gradient(90deg, transparent, var(--control-border) 45%, transparent) border-box;
   color: var(--muted);
-  font-size: var(--text-body);
+  font-size: var(--text-secondary);
 }
 
 .site-footer-inner {
@@ -471,12 +472,23 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: .35rem 1.25rem;
-  padding-block: 1.15rem;
+  gap: .75rem 2rem;
+  padding-block: clamp(1.75rem, 4vw, 3.5rem) 1.5rem;
 }
 
 .site-footer p { margin: 0; }
-.site-footer .competition-name { margin-bottom: .2rem; color: var(--ink); font-weight: 600; }
+.site-footer .competition-name {
+  color: var(--ink);
+  font-size: var(--text-section);
+  font-weight: 500;
+  line-height: 1.3;
+}
+.site-footer .site-footer-school {
+  flex-basis: 100%;
+  margin-top: .5rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--line);
+}
 .team-credit strong { margin-left: .25rem; color: var(--accent); }
 
 .camera-heading {
