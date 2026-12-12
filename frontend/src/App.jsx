@@ -34,7 +34,7 @@ export default function App() {
       <footer className="site-footer">
         <div className="site-footer-inner">
           <p className="competition-name">Hackathon 2026 | AI Defense &amp; Anti-Scam</p>
-          <p className="team-credit">Đội thi <strong>Argon.ShipCODE</strong></p>
+          <p className="team-credit"><strong>Argon.ShipCODE</strong></p>
           <p className="site-footer-school">Khoa Công nghệ Thông tin, Trường Đại học Công nghệ Kỹ thuật Thành phố Hồ Chí Minh</p>
         </div>
       </footer>
