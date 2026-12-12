@@ -7,6 +7,7 @@ import importlib.util
 import json
 import logging
 import math
+import os
 from pathlib import Path
 import re
 import struct
@@ -33,6 +34,7 @@ WHISPER = "openai/whisper-base"
 LOG = logging.getLogger(__name__)
 _acoustic_lock = Lock()
 _whisper_lock = Lock()
+_isolation_lock = Lock()
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,7 @@ class VoiceResult:
     duration_s: float
     source_sample_rate_hz: int
     narrowband: bool
+    context_audio: str = "original"
 
 
 @dataclass(frozen=True)
@@ -153,6 +156,10 @@ def _runs(mask: np.ndarray, length: int):
 
 def _preprocess(wav_bytes: bytes) -> _Audio:
     samples, rate = _read_wav(wav_bytes)
+    return _preprocess_samples(samples, rate)
+
+
+def _preprocess_samples(samples: np.ndarray, rate: int) -> _Audio:
     frames = len(samples)
     if frames and rate != SAMPLE_RATE:
         divisor = math.gcd(rate, SAMPLE_RATE)
@@ -421,13 +428,39 @@ def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Eviden
     return score, tuple(evidence)
 
 
-def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None) -> VoiceResult:
+@cache
+def _load_isolator(model_path: str):
+    from harmochrono import VoiceIsolator
+
+    return VoiceIsolator(model_path, threads=4)
+
+
+def _isolate_context(samples: np.ndarray, rate: int) -> _Audio | None:
+    model_path = os.environ.get("HARMOCHRONO_MODEL")
+    if not model_path or rate != 48_000 or not 0 < len(samples) <= 5 * rate:
+        return None
+    try:
+        # The runtime resets stream state and compensates delay for each clip.
+        with _isolation_lock:
+            cleaned = _load_isolator(model_path).process_array(samples, sample_rate=rate)
+        if cleaned.shape != samples.shape or not np.isfinite(cleaned).all():
+            raise ValueError("invalid HarmoChrono output")
+        return _preprocess_samples(cleaned, rate)
+    except Exception:
+        LOG.exception("HarmoChrono failed, using original audio for context")
+        return None
+
+
+def analyze_voice(
+    wav_bytes: bytes, *, source_sample_rate_hz: int | None = None, enhance_context: bool = False,
+) -> VoiceResult:
     """Analyze a WAV locally. Raise ValueError for malformed or unsupported media."""
     if source_sample_rate_hz is not None and (
         type(source_sample_rate_hz) is not int or source_sample_rate_hz <= 0
     ):
         raise ValueError("invalid source sample rate")
-    audio = _preprocess(wav_bytes)
+    samples, rate = _read_wav(wav_bytes)
+    audio = _preprocess_samples(samples, rate)
     source_rate = source_sample_rate_hz or audio.wav_rate
     voice = context = interval = None
     evidence = ()
@@ -439,9 +472,11 @@ def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None)
         except Exception:
             LOG.exception("AASIST-L inference failed")
             branches["voice"] = "model_unavailable"
-    if audio.speech_samples >= SAMPLE_RATE // 2:
+    isolated = _isolate_context(samples, rate) if enhance_context else None
+    context_audio = isolated if isolated is not None else audio
+    if context_audio.speech_samples >= SAMPLE_RATE // 2:
         try:
-            context, evidence = _score_context(_transcribe(audio))
+            context, evidence = _score_context(_transcribe(context_audio))
             if context is not None:
                 branches["context"] = "ok"
         except Exception:
@@ -456,4 +491,5 @@ def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None)
     return VoiceResult(
         status, voice, context, branches, tuple(dict.fromkeys(item.rule for item in evidence)),
         evidence, interval, audio.wav_frames / audio.wav_rate, source_rate, source_rate <= 8000,
+        "harmochrono" if isolated is not None else "original",
     )

@@ -28,6 +28,21 @@ def tone(seconds, rate=16_000):
 
 
 class VoiceDetectorTest(unittest.TestCase):
+    def test_context_isolation_uses_original_for_acoustics_and_falls_back(self):
+        rate = 48_000
+        wav = pcm_wav(tone(1.5, rate), rate=rate)
+        cleaned = vd._preprocess_samples(np.sin(2 * np.pi * 220 * np.arange(72_000) / rate) * 0.3, rate)
+        for isolated in (cleaned, None):
+            with self.subTest(isolated=isolated is not None), \
+                 patch.object(vd, "_isolate_context", return_value=isolated), \
+                 patch.object(vd, "_score_acoustic", return_value=(0.15, (0, 1.5))) as acoustic, \
+                 patch.object(vd, "_transcribe", return_value=[]) as transcribe:
+                result = vd.analyze_voice(wav, enhance_context=True)
+                original = acoustic.call_args.args[0]
+                np.testing.assert_array_equal(original.samples, vd._preprocess(wav).samples)
+                self.assertIs(transcribe.call_args.args[0], original if isolated is None else isolated)
+                self.assertEqual(result.context_audio, "original" if isolated is None else "harmochrono")
+
     def test_standard_pcm16_mono_and_stereo(self):
         for rate, channels in ((8000, 1), (16000, 1), (48000, 2)):
             with self.subTest(rate=rate, channels=channels):
