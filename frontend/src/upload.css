@@ -11,7 +11,7 @@
 
 .panel, .verification { min-width: 0; padding: clamp(.95rem, 2vw, 1.35rem); border-radius: var(--radius-panel); }
 .panel { border: 1px solid var(--line); background: var(--surface); }
-.verification { color: var(--accent); background: var(--accent-soft); }
+.verification { color: var(--ink); background: var(--settings-surface); }
 .verification .field-help { margin-top: 1rem; }
 .field-help { margin-top: 0.25rem; color: var(--muted); font-size: 0.9rem; }
 

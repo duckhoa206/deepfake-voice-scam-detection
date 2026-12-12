@@ -1,39 +1,44 @@
-/* Hallmark · theme: Wayfind (2/3, adapted) · wayfind: platform · scope: app · redesign: restyle · signature: camera status plate */
-/* Critique: the camera stage and live controls establish hierarchy through flat ink, rules, and one cobalt accent. */
+/* Hallmark · theme: Garden (1/3, adapted) · scope: app · redesign: restyle · signature: apricot camera frame */
+/* Critique: warm paper, a clay action color and a pale camera frame distinguish the controls from the video feed. */
 /* Hallmark · waive 28b · video hidden until the camera is active or a user selects a file, outside initial paint · the camera and file previews should show only the media the user provided */
 @import "./fonts/be-vietnam-pro.css";
+@import "./fonts/spectral.css";
 
 :root {
-  --ink: #182231;
-  --muted: #475569;
-  --surface: #fff;
-  --canvas: #f0f2f5;
-  --line: #cbd2dc;
-  --control-border: #788498;
-  --accent: #244bb4;
-  --accent-hover: #193783;
-  --accent-soft: #eaf0ff;
+  --ink: #293629;
+  --muted: #555e4e;
+  --surface: #fffdf8;
+  --canvas: #f7f1e6;
+  --line: #d8cebb;
+  --control-border: #857963;
+  --accent: #923d26;
+  --accent-hover: #702b19;
+  --accent-soft: #fbe9dc;
   --focus: var(--accent);
   --action: var(--accent);
   --action-hover: var(--accent-hover);
-  --preview: #202938;
-  --preview-rule: #677285;
-  --preview-text: #e5eaf1;
-  --panel-muted: #e7ebf0;
-  --warning-bg: #faedcf;
-  --warning-ink: #654510;
+  --preview: #28352a;
+  --preview-rule: #52654e;
+  --preview-text: #faf4e8;
+  --panel-muted: #eee7da;
+  --warning-bg: #f8e8bf;
+  --warning-ink: #624611;
   --danger-ink: #892823;
   --danger: #9b2824;
   --danger-hover: #781c19;
   --danger-edge: #b7716a;
   --danger-soft: #fff2ef;
   --danger-active: #f9e2df;
-  --safe: #165c4f;
-  --safe-soft: #eaf5f0;
-  --shadow-ink: #10172440;
+  --safe: #316044;
+  --safe-soft: #eaf1e2;
+  --shadow-ink: #33251a33;
   --font-body: "Be Vietnam Pro", system-ui, sans-serif;
-  --radius-panel: .375rem;
-  --radius-control: .25rem;
+  --font-display: "Spectral", Georgia, serif;
+  --camera-idle: #fbe5d2;
+  --camera-mark: #b48e71;
+  --settings-surface: #edf0e3;
+  --radius-panel: 1rem;
+  --radius-control: .5rem;
   --site-width: min(92%, 82rem);
   --text-body: clamp(1rem, .95rem + .2vw, 1.125rem);
   --text-secondary: .9375rem;
@@ -54,10 +59,11 @@ a { color: inherit; }
 
 h1 {
   margin: 0;
-  font-size: clamp(1.875rem, 1.55rem + 1.5vw, 2.875rem);
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 1.52rem + 2.2vw, 3.625rem);
   font-weight: 600;
-  letter-spacing: -.027em;
-  line-height: 1.24;
+  letter-spacing: -.035em;
+  line-height: 1.08;
   overflow-wrap: break-word;
   min-width: 0;
   text-wrap: balance;
@@ -137,7 +143,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   width: 28px;
   height: 28px;
   color: var(--surface);
-  background: var(--preview);
+  background: var(--accent);
   border-radius: var(--radius-control);
 }
 
@@ -195,9 +201,9 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  border: 1px solid var(--preview);
-  border-radius: var(--radius-control);
-  background: var(--preview);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--camera-idle);
 }
 
 .viewfinder video {
@@ -209,6 +215,8 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   object-fit: contain;
 }
 
+.viewfinder[data-camera="true"] { background: var(--preview); }
+
 .viewfinder[data-camera="true"] video { visibility: visible; background: var(--preview); }
 
 .viewfinder-content {
@@ -217,7 +225,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   justify-items: center;
   gap: .75rem;
   padding: .75rem;
-  color: var(--preview-text);
+  color: var(--ink);
   font-size: var(--text-body);
   text-align: center;
 }
@@ -227,10 +235,12 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   place-items: center;
   width: 3.5rem;
   height: 3.5rem;
-  border: 1px solid var(--preview-rule);
-  border-radius: var(--radius-control);
-  color: var(--preview-text);
+  border: 1px solid var(--camera-mark);
+  border-radius: 50%;
+  color: var(--accent-hover);
 }
+
+.camera-options { background: var(--settings-surface); }
 
 .camera-options summary { border-bottom: 1px solid var(--line); }
 .camera-options:not([open]) summary { border-bottom-color: transparent; }
@@ -491,7 +501,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
 }
 .camera-heading .demo-tag { margin-bottom: 0; }
 .camera-state { color: var(--muted); font-size: var(--text-secondary); }
-.camera-state[data-active="true"] { color: var(--accent-hover); font-weight: 600; }
+.camera-state[data-active="true"] { color: var(--safe); font-weight: 600; }
 
 @media (max-width: 53rem) {
   .studio { grid-template-columns: minmax(0, 1fr); }
@@ -507,7 +517,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   padding: .75rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--accent-soft);
+  background: var(--safe-soft);
 }
 
 .mic-signal-heading {
@@ -524,10 +534,10 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   width: 100%;
   height: .85rem;
   margin-block: .4rem;
-  accent-color: var(--accent);
+  accent-color: var(--safe);
 }
 
-.mic-receipt { color: var(--accent-hover); font-weight: 600; }
+.mic-receipt { color: var(--safe); font-weight: 600; }
 
 .studio .camera-analysis-toggle {
   display: flex;
