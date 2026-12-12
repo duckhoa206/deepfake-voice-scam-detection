@@ -19,14 +19,14 @@ const micMessages = {
   busy: "Máy chủ đang bận. Trang sẽ thử lại sau vài giây.",
 };
 
-const micPhases = { recording: "Đang thu đoạn", queued: "Đang chờ gửi đoạn", sending: "Đang gửi đoạn" };
+const micPhases = { recording: "Đang thu đoạn", queued: "Đang chờ gửi đoạn", sending: "Đang phân tích đoạn" };
 const cameraMessages = {
-  analyzed: "Đã phân tích lô khung hình.",
+  analyzed: "Đã phân tích khung hình.",
   insufficient_quality: "Khung hình chưa đủ rõ để phân tích.",
   model_unavailable: "Mô hình hình ảnh chưa sẵn sàng. Có thể tiếp tục xem camera.",
   unsupported: "Tuyến phân tích hình ảnh chưa khả dụng.",
   invalid_media: "Máy chủ từ chối định dạng khung hình.",
-  payload_too_large: "Lô khung hình vượt giới hạn máy chủ.",
+  payload_too_large: "Khung hình vượt giới hạn máy chủ.",
   busy: "Máy chủ đang bận. Trang sẽ thử lại.",
   network_error: "Chưa kết nối được để phân tích hình ảnh. Trang sẽ thử lại.",
 };
@@ -341,7 +341,7 @@ export default function LiveCamera() {
             <AnalysisDetails result={audioResult} />
           </div>}
           {(cameraOn || cameraResult) && <div>
-            <h3>Lô khung hình camera</h3>
+            <h3>Hình ảnh camera</h3>
             <p role="status">{cameraResult ? cameraMessages[cameraResult.status] : "Đang lấy khung hình…"}</p>
             {cameraResult?.status === "analyzed" && <p><strong>{riskLabels[cameraResult.risk]}</strong>
               {Number.isFinite(cameraResult.score) && ` (${new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 }).format(cameraResult.score)})`}
@@ -363,8 +363,8 @@ export default function LiveCamera() {
         </section>
         <div className="call-information">
           <h2>Cách phiên kiểm tra hoạt động</h2>
-          <p id="mic-privacy">Khi bật mic, trang gửi từng đoạn khoảng 5 giây từ mic của thiết bị lên máy chủ để phân tích. Trang không lưu bản ghi, phát lại hoặc thu trực tiếp tiếng từ ứng dụng gọi.</p>
-          <p id="camera-privacy">Khi bật camera để phân tích, trang vừa xem trước vừa gửi từng lô hai khung hình đến máy chủ.</p>
+          <p id="mic-privacy">Khi bật mic, trang gửi từng đoạn khoảng 4 giây từ mic của thiết bị lên máy chủ để phân tích. Trang không lưu bản ghi, phát lại hoặc thu trực tiếp tiếng từ ứng dụng gọi.</p>
+          <p id="camera-privacy">Khi bật camera để phân tích, trang vừa xem trước vừa gửi từng khung hình đến máy chủ.</p>
         </div>
       </aside>
     </section>

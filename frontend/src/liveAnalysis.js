@@ -49,8 +49,10 @@ export function createLiveAnalysisQueue() {
   return (payload, signal, onSend) => {
     const result = pending.then(() => {
       signal.throwIfAborted();
+      const body = typeof payload === "function" ? payload() : payload;
+      if (!body) return null;
       onSend?.();
-      return requestAnalysis(payload, signal);
+      return requestAnalysis(body, signal);
     });
     pending = result.catch(() => {});
     return result;
