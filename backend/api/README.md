@@ -54,7 +54,9 @@ Với request có audio, `insufficient_quality` và `model_unavailable` trả sc
 
 Chạy theo [hướng dẫn ở gốc repo](../../README.md). Server đọc `HOST` (mặc định `127.0.0.1`), `PORT` (mặc định `8000`) và `MAX_CONCURRENCY` (mặc định `1`). `--port` ưu tiên hơn `PORT`. Server nạp checkpoint trước khi phục vụ HTTP. Dùng `PREWARM_MODELS=0` để nạp ở request đầu tiên.
 
-Chuẩn bị bundle đã kiểm tra SHA-256 trong `models/checkpoints/` theo [bản thiết kế](../../docs/superpowers/plans/2026-12-12-voice-detector.md#4-chuẩn-bị-checkpoint-và-chạy-offline). Bundle gồm AASIST-L, Whisper tiny và checkpoint hình dima806. Git bỏ qua thư mục checkpoint, vì vậy bước build trên CI cần lấy bundle từ kho artifact trước. Image chạy offline và đặt `HOST=0.0.0.0`.
+Dockerfile chạy `python models/provision_checkpoints.py` để tải checkpoint vào `models/checkpoints/`. Script kiểm tra revision và SHA-256 theo [manifest hình ảnh](../../models/face-checkpoint.json) và [manifest âm thanh](../../models/voice-checkpoints.json). Có thể chạy cùng lệnh từ gốc repo để chuẩn bị mô hình cho local. Script dùng lại các tệp đã khớp SHA-256. Git bỏ qua các tệp checkpoint. Container phân tích offline và lắng nghe trên `0.0.0.0:8000` theo mặc định.
+
+Build dừng nếu thiếu checkpoint hình ảnh hoặc AASIST-L. Nếu nguồn Whisper Base lỗi, build ghi cảnh báo `scam speech context unavailable` và API vẫn phân tích hình ảnh, đặc trưng giọng nói. Phản hồi âm thanh sẽ báo `branches.context: "model_unavailable"`. Có thể rebuild với cache tắt khi nguồn Whisper hoạt động lại.
 
 ```bash
 docker build -t ai-scam-backend .
@@ -62,4 +64,4 @@ docker run --rm --cpus 2 --memory 4g -p 8000:8000 ai-scam-backend
 curl --fail http://127.0.0.1:8000/api/health
 ```
 
-Trỏ `BACKEND_URL` của Vercel Preview tới HTTPS origin của container. [Rewrite Vercel](../../frontend/vercel.mjs) và [proxy Vite](../../frontend/vite.config.js) đều giữ đường dẫn `/api`.
+[Cấu hình Vercel Services](../../vercel.json) định tuyến thẳng vào container và giữ đường dẫn `/api`. Khi chạy Vite riêng, [proxy local](../../frontend/vite.config.js) chuyển cùng đường dẫn tới server Python.
