@@ -1,4 +1,5 @@
 import unittest
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -13,7 +14,10 @@ class ProvisionCheckpointsTest(unittest.TestCase):
 
         repos = [call.args[0] for call in install_file.call_args_list]
         self.assertTrue(repos)
-        self.assertFalse(any(provision.VI_PROBE in target.parts for target in repos))
+        manifest = json.loads((provision.MODELS_DIR / "voice-checkpoints.json").read_text())
+        bundled = {name for name, spec in manifest.items() if isinstance(spec["sha256"], str)}
+        self.assertTrue(bundled)
+        self.assertFalse(any(str(target).endswith(name) for target in repos for name in bundled))
 
     def test_missing_probe_fails_before_downloading(self):
         with TemporaryDirectory() as directory:

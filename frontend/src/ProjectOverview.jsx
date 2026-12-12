@@ -1,58 +1,109 @@
-export default function ProjectOverview({ onCameraSelect }) {
+import { useRef } from "react";
+import { useGSAP } from "@gsap/react";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import incomingSmall from "./assets/incoming-640.webp";
+import incomingLarge from "./assets/incoming-1200.webp";
+import videoSmall from "./assets/video-640.webp";
+import videoLarge from "./assets/video-1200.webp";
+import viewfinder from "./assets/callguard-viewfinder.svg";
+import "./overview.css";
+
+gsap.registerPlugin(useGSAP, ScrollTrigger);
+
+export default function ProjectOverview() {
+  const overview = useRef(null);
+
+  useGSAP(() => {
+    const section = overview.current;
+    const media = gsap.matchMedia(section);
+    media.add({
+      desktop: "(min-width: 46rem) and (min-height: 32rem)",
+      motion: "(prefers-reduced-motion: no-preference)",
+    }, ({ conditions }) => {
+      if (!conditions.motion) return;
+      const hero = section.querySelector(".overview-hero");
+      const copy = section.querySelector(".overview-copy");
+      const scene = section.querySelector(".call-scene");
+      function measureHero() {
+        if (conditions.desktop) {
+          hero.style.setProperty("--hero-content-height", Math.max(copy.offsetHeight, scene.offsetHeight) + "px");
+          hero.setAttribute("data-measured", "");
+        }
+      }
+      measureHero();
+      const corners = Array.from(scene.querySelectorAll(".scene-corner"));
+      const inset = "inset(32% 23% 33% 27%)";
+      const timeline = gsap.timeline({
+        defaults: { ease: "none" },
+        scrollTrigger: {
+          trigger: conditions.desktop ? section : scene,
+          start: conditions.desktop ? () => "top " + parseFloat(getComputedStyle(hero).top) + "px" : "clamp(top 68%)",
+          end: conditions.desktop ? () => "+=" + (section.offsetHeight - hero.offsetHeight) : "center 32%",
+          invalidateOnRefresh: true,
+          scrub: 0.35,
+        },
+      });
+      timeline.fromTo(corners, {
+        x: 0, y: 0,
+        xPercent: index => [31, -31, -31, 31][index],
+        yPercent: index => [24, 24, -24, -24][index],
+      }, { xPercent: 0, yPercent: 0, duration: 0.56, ease: "power2.inOut" }, 0)
+        .to(".scene-corner i", { scale: 0.64, duration: 0.56, ease: "power2.inOut" }, 0)
+        .to(".scene-intro", { opacity: 0, duration: 0.5, ease: "power2.inOut" }, 0.03)
+        .addLabel("phone", 0.69)
+        .to(".incoming-photo", { scale: 1.32, duration: 0.64, ease: "power2.inOut" }, "phone")
+        .to(corners, {
+          xPercent: index => [24, -20, -20, 24][index],
+          yPercent: index => [29, 29, -30, -30][index],
+          duration: 0.64, ease: "power2.inOut",
+        }, "phone")
+        .fromTo(".video-photo", { clipPath: inset, opacity: 0 },
+          { opacity: 1, duration: 0.27, ease: "power2.inOut" }, "phone+=0.37")
+        .to(".video-photo", { clipPath: "inset(0%)", duration: 0.54, ease: "power2.inOut" }, "phone+=0.64")
+        .to(corners, { xPercent: 0, yPercent: 0, duration: 0.54, ease: "power2.inOut" }, "phone+=0.64");
+      const observer = new ResizeObserver(() => {
+        measureHero();
+        timeline.scrollTrigger.refresh();
+      });
+      observer.observe(copy);
+      observer.observe(scene);
+      return () => {
+        observer.disconnect();
+        hero.removeAttribute("data-measured");
+        hero.style.removeProperty("--hero-content-height");
+      };
+    });
+    return () => media.revert();
+  }, { scope: overview });
+
   return (
-    <>
-      <div className="overview-scroll-progress" aria-hidden="true" />
-      <section className="overview-hero overview-width" aria-labelledby="overview-title">
-        <h1 id="overview-title">
-          <span className="overview-headline">Video có thể giả.</span>{" "}
-          <em className="overview-emphasis">Hãy xác minh.</em>
-        </h1>
-        <div className="overview-intro">
-          <p>Nếu ai đó dùng gương mặt quen thuộc để nhờ chuyển tiền, hãy gọi lại theo số bạn đã lưu.</p>
-          <a className="overview-action" href="#kiem-tra" onClick={onCameraSelect}>
-            Mở phần kiểm tra <span aria-hidden="true">↓</span>
-          </a>
-        </div>
-      </section>
-      <section className="overview-context" aria-labelledby="context-title">
-        <div className="overview-width">
-          <h2 id="context-title">Lừa đảo qua mạng đã gây thiệt hại thế nào?</h2>
-          <p className="overview-context-description">Video deepfake dùng AI để tạo hoặc chỉnh sửa gương mặt, giọng nói cho giống người thật. Nếu được nhờ chuyển tiền gấp, hãy gác máy và gọi lại theo số bạn đã lưu.</p>
-          <div className="overview-columns">
-            <article className="overview-figure">
-              <h3>
-                <span className="overview-figure-prefix">Hơn</span>{" "}
-                <strong>6.000</strong>{" "}
-                <span className="overview-figure-unit">tỷ đồng</span>
-              </h3>
-              <p>Thiệt hại ước tính do lừa đảo trực tuyến tại Việt Nam trong 11 tháng đầu năm 2025.</p>
-              <a href="https://bocongan.gov.vn/bai-viet/bo-cong-an-tang-cuong-dau-tranh-ngan-chan-voi-toi-pham-lua-dao-tren-khong-gian-mang-1765799429">Bộ Công an, 15/12/2025</a>
-            </article>
-            <article className="overview-example">
-              <h3>Một cuộc họp video giả tại Hồng Kông</h3>
-              <p>Tháng 1/2024, kẻ lừa đảo dùng deepfake để mạo danh giám đốc tài chính trong một cuộc họp video ghi sẵn. Người bị lừa đã cho phép chuyển khoản, gây thiệt hại khoảng 200 triệu HKD.</p>
-              <a href="https://www.info.gov.hk/gia/general/202406/26/P2024062600192p.htm">Chính quyền Hồng Kông, 26/06/2024</a>
-            </article>
+    <section ref={overview} id="tong-quan" className="overview" tabIndex={-1} aria-labelledby="overview-title">
+      <div className="overview-hero">
+        <div className="overview-copy">
+          <h1 id="overview-title" className="overview-title">Nhận diện dấu hiệu giả&nbsp;mạo trong cuộc gọi</h1>
+          <p>Kiểm tra giọng nói và hình ảnh khi đang gọi, hoặc chọn một tệp để xem mức nghi vấn.</p>
+          <div className="overview-actions">
+            <a className="overview-primary" href="#kiem-tra">Kiểm tra trực tiếp <span aria-hidden="true">↓</span></a>
+            <a className="overview-secondary" href="#tai-tep">Chọn tệp</a>
           </div>
         </div>
-      </section>
-      <section className="overview-width overview-guide" aria-labelledby="guide-title">
-        <h2 id="guide-title">Ba bước trước khi chuyển tiền</h2>
-        <ol role="list">
-          <li>
-            <span className="overview-step-number" aria-hidden="true">01</span>
-            <div className="overview-step-copy"><h3>Tạm dừng</h3><p>Chưa chuyển tiền, kể cả khi người gọi nói việc rất gấp.</p></div>
-          </li>
-          <li>
-            <span className="overview-step-number" aria-hidden="true">02</span>
-            <div className="overview-step-copy"><h3>Gọi lại</h3><p>Dùng số điện thoại của người thân mà bạn đã lưu từ trước.</p></div>
-          </li>
-          <li>
-            <span className="overview-step-number" aria-hidden="true">03</span>
-            <div className="overview-step-copy"><h3>Hỏi trực tiếp</h3><p>Xác nhận họ có thực sự nhờ bạn chuyển tiền hay không.</p></div>
-          </li>
-        </ol>
-      </section>
-    </>
+        <div className="call-scene" role="img" aria-label="Biểu tượng CallGuard và hình minh họa cuộc gọi">
+          <img className="incoming-photo" src={incomingLarge} srcSet={`${incomingSmall} 640w, ${incomingLarge} 1200w`}
+            sizes="(max-width: 46rem) 92vw, 48vw" alt="" fetchPriority="high" />
+          <img className="video-photo" src={videoLarge} srcSet={`${videoSmall} 640w, ${videoLarge} 1200w`}
+            sizes="(max-width: 46rem) 92vw, 48vw" alt="" />
+          <div className="scene-intro">
+            <img src={viewfinder} width="192" height="192" alt="" />
+          </div>
+          <div className="scene-frame" aria-hidden="true">
+            <span className="scene-corner"><i /></span>
+            <span className="scene-corner"><i /></span>
+            <span className="scene-corner"><i /></span>
+            <span className="scene-corner"><i /></span>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }

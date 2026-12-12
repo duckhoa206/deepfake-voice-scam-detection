@@ -27,9 +27,9 @@ function setText(id, text) {
   if (element.textContent !== text) element.textContent = text;
 }
 
-function setFeedback(text) {
-  setText("feedback", text);
-  get("feedback").hidden = !text;
+function setFeedback(text, id = "feedback") {
+  setText(id, text);
+  get(id).hidden = !text;
 }
 
 function elapsed(ms) {
@@ -83,13 +83,12 @@ function renderCall() {
   get("stop").hidden = !current;
   get("pick").hidden = !thisCall || !current.video;
   get("consent").hidden = get("start").hidden;
-  get("server").hidden = !current;
-  if (current) setText("server", current.localApi ? "Local" : "Vercel");
+  get("status").dataset.state = current?.badge === "!" ? "warning" : current ? "active" : "idle";
   setText("status", current
-    ? thisCall ? current.badge === "!" ? "Một nguồn phân tích đang gián đoạn." : "Bảo vệ đang bật."
+    ? thisCall ? current.badge === "!" ? "Nguồn phân tích bị gián đoạn." : "Đang bảo vệ"
       : "Đang bảo vệ một tab Meet khác."
     : onMeet ? "Tham gia cuộc gọi rồi bật bảo vệ."
-      : "Mở cuộc gọi Meet và bấm biểu tượng AI-Scam trên tab đó.");
+      : "Mở CallGuard trên tab Google Meet.");
   const audio = current?.channels?.audio;
   const image = current?.channels?.image;
   get("image-status").hidden = !image || image.phase === "off";
@@ -105,6 +104,7 @@ function renderCall() {
     setText("audio-capture", capture ? capture + duration : "");
     get("audio-capture").hidden = !capture;
     setText("audio-status", phases[audio.phase] ?? "");
+    get("audio-status").hidden = audio.phase === "analyzed" || (audio.phase === "waiting" && Boolean(capture));
     const counters = `Thu ${audio.captured ?? 0} · Gửi ${audio.sent ?? 0} · Phản hồi ${audio.received ?? 0} · Bỏ qua ${audio.dropped ?? 0}`;
     const filter = audio.enhanceContext && audio.contextAudio
       ? audio.contextAudio === "harmochrono" ? " · Đã lọc lời nói" : " · Máy chủ dùng tiếng gốc"
@@ -113,6 +113,10 @@ function renderCall() {
   }
   renderSegments(current?.id, audio?.segments ?? []);
   get("settings-note").hidden = !current;
+  if (current) {
+    const server = current.localApi ? "Local" : "Vercel";
+    setText("settings-note", `Đang dùng ${server}. Thay đổi áp dụng từ phiên sau.`);
+  }
   renderControls();
 }
 
@@ -149,19 +153,20 @@ function renderHistory(events = []) {
   }));
 }
 
-async function perform(action, fields, success) {
+async function perform(action, fields, success = "") {
   if (busy) return;
   busy = true;
   renderControls();
-  setFeedback("");
+  const feedback = action === "settings" || action === "test" ? "settings-feedback" : "feedback";
+  setFeedback("", feedback);
   try {
     const result = await chrome.runtime.sendMessage({ target: "worker", action, ...fields });
     if (!result?.ok) throw new Error(result?.error ?? "Tiện ích chưa phản hồi. Hãy mở lại thanh bên.");
     setFeedback(action === "test" && !result.notified
       ? "Đã lưu thông báo thử. Hãy kiểm tra quyền thông báo của Chrome."
-      : success);
+      : success, feedback);
   } catch (error) {
-    setFeedback(error.message);
+    setFeedback(error.message, feedback);
     if (action === "settings") renderSettings(settings);
   } finally {
     busy = false;
@@ -180,17 +185,17 @@ async function refreshTab() {
   renderCall();
 }
 
-get("start").onclick = () => perform("start", { tabId: tab?.id }, "Đã bật bảo vệ.");
-get("stop").onclick = () => perform("stop", { tabId: current?.tabId }, "Đã dừng bảo vệ.");
-get("pick").onclick = () => perform("pick", { tabId: tab?.id }, "Bấm Chọn trên ô video ở trang Meet.");
+get("start").onclick = () => perform("start", { tabId: tab?.id });
+get("stop").onclick = () => perform("stop", { tabId: current?.tabId });
+get("pick").onclick = () => perform("pick", { tabId: tab?.id });
 get("test").onclick = () => perform("test", {}, "Đã thêm thông báo thử vào lịch sử.");
 get("clear").onclick = () => {
-  if (window.confirm("Xóa toàn bộ lịch sử cảnh báo trên trình duyệt này?")) void perform("clear", {}, "Đã xóa lịch sử.");
+  if (window.confirm("Xóa toàn bộ lịch sử cảnh báo trên trình duyệt này?")) void perform("clear", {});
 };
 for (const [id, key] of Object.entries({ "use-audio": "audio", "use-video": "video", enhance: "enhanceContext", backend: "localApi" })) {
   get(id).onchange = ({ target }) => {
     const value = id === "backend" ? target.value === "local" : target.checked;
-    return perform("settings", { settings: { ...settings, [key]: value } }, "Đã lưu cài đặt.");
+    return perform("settings", { settings: { ...settings, [key]: value } });
   };
 }
 

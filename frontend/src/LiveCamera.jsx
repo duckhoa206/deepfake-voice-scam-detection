@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import AnalysisDetails, { describeReason } from "./AnalysisDetails";
 import MicSignal from "./MicSignal";
 import { createLiveAnalysisQueue } from "./liveAnalysis";
@@ -62,7 +63,9 @@ function connect(stream, onDisconnect) {
   track.addEventListener("ended", onDisconnect, { once: true });
 }
 
-export default function LiveCamera() {
+export default function LiveCamera({ statusTarget, navigation, liveLink }) {
+  const studio = useRef(null);
+  const stopButton = useRef(null);
   const video = useRef(null);
   const cameraButton = useRef(null);
   const micButton = useRef(null);
@@ -96,6 +99,39 @@ export default function LiveCamera() {
   const [toast, setToast] = useState(null);
   const [toastHovered, setToastHovered] = useState(false);
   const [toastFocused, setToastFocused] = useState(false);
+
+  const active = camera !== "off" || mic !== "off";
+  const [controlsVisible, setControlsVisible] = useState(true);
+
+  useEffect(() => {
+    if (!active || !statusTarget) return;
+    let frame = 0;
+
+    function measure() {
+      frame = 0;
+      const box = stopButton.current.getBoundingClientRect();
+      const navBottom = navigation.current.getBoundingClientRect().bottom;
+      setControlsVisible(box.top >= navBottom && box.bottom <= window.innerHeight);
+    }
+
+    function queueMeasure() {
+      if (!frame) frame = requestAnimationFrame(measure);
+    }
+
+    measure();
+    const observer = new ResizeObserver(queueMeasure);
+    observer.observe(studio.current.parentElement);
+    observer.observe(studio.current);
+    observer.observe(navigation.current);
+    window.addEventListener("scroll", queueMeasure, { passive: true });
+    window.addEventListener("resize", queueMeasure);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", queueMeasure);
+      window.removeEventListener("resize", queueMeasure);
+    };
+  }, [active, navigation, statusTarget]);
 
   useEffect(() => () => {
     release(cameraSession.current?.stream);
@@ -235,6 +271,20 @@ export default function LiveCamera() {
     stopCamera();
     stopMic();
     clearToast();
+  }
+
+  function stopFromHeader() {
+    const upload = document.getElementById("tai-tep");
+    const uploadTop = upload.getBoundingClientRect().top;
+    const keepUploadPosition = uploadTop <= statusTarget.getBoundingClientRect().bottom + 32;
+    const previousScroll = window.scrollY;
+    flushSync(stopAll);
+    liveLink.current?.focus({ preventScroll: true });
+    // Stopping can shrink the live workspace above the upload section.
+    const nextScroll = keepUploadPosition
+      ? window.scrollY + upload.getBoundingClientRect().top - uploadTop
+      : previousScroll;
+    window.scrollTo({ top: nextScroll, behavior: "instant" });
   }
 
   async function startCamera() {
@@ -380,24 +430,42 @@ export default function LiveCamera() {
   const cameraOn = camera === "on";
   const cameraChecking = cameraOn && !terminalCameraResults.has(cameraResult?.status);
   const micOn = mic === "on";
-  const active = camera !== "off" || mic !== "off";
   const cameraLabels = shareWindow
     ? { off: "Chia sẻ cửa sổ để phân tích", opening: "Hủy chia sẻ", on: "Dừng chia sẻ cửa sổ" }
-    : { off: "Bật camera và phân tích", opening: "Hủy mở camera", on: "Tắt camera" };
-  const micLabel = micOn ? "Tắt mic" : mic === "opening" ? "Hủy mở mic" : "Bật mic và phân tích";
+    : { off: "Bật camera", opening: "Hủy mở camera", on: "Tắt camera" };
+  const micLabel = micOn ? "Tắt mic" : mic === "opening" ? "Hủy mở mic" : "Bật mic";
 
   return (
-    <section id="kiem-tra" className="studio" aria-labelledby="live-heading">
-      <header className="studio-intro">
-        <h1 id="live-heading">Kiểm tra trong cuộc gọi</h1>
+    <section ref={studio} id="kiem-tra" className="workspace studio" tabIndex={-1} aria-labelledby="live-heading">
+      {active && !controlsVisible && statusTarget && createPortal(
+        <div className="header-session" role="group" aria-label="Phiên kiểm tra trực tiếp">
+          <div className="source-states" role="status">
+            {camera !== "off" && <span className="source-state" data-active={cameraOn}>
+              {cameraOn ? "Camera bật" : "Đang mở camera"}
+            </span>}
+            {mic !== "off" && <span className="source-state" data-active={micOn}>
+              {micOn ? "Mic bật" : "Đang mở mic"}
+            </span>}
+          </div>
+          <button type="button" onClick={stopFromHeader}>Dừng kiểm tra</button>
+        </div>,
+        statusTarget,
+      )}
+      <header className="workspace-intro">
+        <h2 id="live-heading">Kiểm tra trong cuộc gọi</h2>
         <p>Nếu ai đó nhờ chuyển tiền hoặc yêu cầu mã OTP, hãy xác minh qua số quen thuộc.</p>
       </header>
-      <div className="studio-card camera-card" role="group" aria-labelledby="camera-heading">
+      <div className="camera-card" role="group" aria-labelledby="camera-heading">
         <div className="camera-heading">
-          <h2 id="camera-heading">Xem trước cuộc gọi</h2>
-          {cameraOn && <span className="camera-state" data-active={cameraChecking}>
-            {cameraChecking ? "Đang kiểm tra khung hình" : "Camera đang bật"}
-          </span>}
+          <h3 id="camera-heading">Xem trước cuộc gọi</h3>
+          <div className="source-states">
+            <span className="source-state" data-active={cameraOn}>
+              Camera {cameraOn ? "bật" : camera === "opening" ? "đang mở" : "tắt"}
+            </span>
+            <span className="source-state" data-active={micOn}>
+              Mic {micOn ? "bật" : mic === "opening" ? "đang mở" : "tắt"}
+            </span>
+          </div>
         </div>
         <div className="viewfinder" data-camera={cameraOn}>
           <video ref={video} muted playsInline aria-label="Hình ảnh camera trực tiếp" />
@@ -407,8 +475,7 @@ export default function LiveCamera() {
             <MicSignal capture={micCapture} />
           </div>}
           {!cameraOn && !micOn && <div className="viewfinder-content">
-            <span className="preview-symbol" aria-hidden="true"><span className="camera-icon" /></span>
-            <strong>Camera đang tắt</strong>
+            <p>Camera và mic đang tắt</p>
           </div>}
           <div className="camera-status-text" role="alert" aria-atomic="true">
             {toast && [toast.title, toast.detail].filter(Boolean).join(". ")}
@@ -426,15 +493,15 @@ export default function LiveCamera() {
           </div>}
         </div>
         <div className="call-controls" role="group" aria-label="Điều khiển cuộc gọi">
+          <button ref={cameraButton} type="button" className="call-control camera-control" data-on={cameraOn}
+            onClick={() => camera === "off" ? startCamera() : stopCamera()}>
+            <span className="camera-icon" aria-hidden="true" />{cameraLabels[camera]}
+          </button>
           <button ref={micButton} type="button" className="call-control" data-on={micOn}
             onClick={() => mic === "off" ? startMic() : stopMic()}>
             <span className="mic-icon" aria-hidden="true" />{micLabel}
           </button>
-          <button ref={cameraButton} type="button" className="call-control" data-on={cameraOn}
-            onClick={() => camera === "off" ? startCamera() : stopCamera()}>
-            <span className="camera-icon" aria-hidden="true" />{cameraLabels[camera]}
-          </button>
-          <button type="button" className="call-stop" disabled={!active} onClick={() => {
+          <button ref={stopButton} type="button" className="call-stop" disabled={!active} onClick={() => {
             stopAll();
             cameraButton.current?.focus();
           }}>
@@ -444,7 +511,7 @@ export default function LiveCamera() {
         {micOn && cameraOn && <MicSignal capture={micCapture} />}
         <div className="call-status">
           <div role="status" aria-atomic="true">
-            {camera === "opening" && <p>Đang chờ quyền sử dụng camera…</p>}
+            {camera === "opening" && <p>{shareWindow ? "Đang chờ chọn cửa sổ…" : "Đang chờ quyền sử dụng camera…"}</p>}
             {cameraError && <p className="camera-error">{cameraError}</p>}
           </div>
           <div role="status" aria-atomic="true">
@@ -453,35 +520,36 @@ export default function LiveCamera() {
         </div>
       </div>
       <aside className="studio-sidebar" aria-label="Tùy chọn và thông tin kiểm tra">
-        <section className="studio-card live-results" aria-labelledby="live-results-heading">
-          <h2 id="live-results-heading">Kết quả</h2>
-          {!cameraOn && !(micOn && (audioResult || micProgress)) && <p>Chưa có kết quả.</p>}
+        <section className="surface-panel live-results" aria-labelledby="live-results-heading">
+          <h3 id="live-results-heading">Kết quả</h3>
+          {!cameraOn && !(micOn && (audioResult || micProgress)) && <p className="studio-empty">Chưa có kết quả</p>}
           {micOn && micProgress && <p role="status">{micProgress}</p>}
           {micOn && (micQueue.waiting || micQueue.skipped > 0) && <p role="status">
             {micQueue.waiting && "Một đoạn đang chờ gửi. "}
             {micQueue.skipped > 0 && `Đã bỏ qua ${micQueue.skipped} đoạn chờ.`}
           </p>}
           {micOn && audioResult && <div>
-            <h3>Đoạn âm thanh {audioResult.segment}</h3>
+            <h4>Mic · Đoạn {audioResult.segment}</h4>
             {audioResult.utterance && <p>Lượt nói {audioResult.utterance.turn} · Phần {audioResult.utterance.part}</p>}
             <p>{riskLabels[audioResult.risk] ?? micMessages[audioResult.status]}</p>
             {(audioResult.status === "analyzed" || audioResult.branches) && <AnalysisDetails result={audioResult} />}
           </div>}
           {cameraOn && <div>
-            <h3>Hình ảnh camera</h3>
+            <h4>Camera</h4>
             <p role="status">{centerOnly && cameraResult?.status === "insufficient_quality"
               ? "Chưa đủ hình ảnh để đánh giá. Hãy giữ trọn khuôn mặt trong khung hướng dẫn."
-              : cameraResult ? cameraMessages[cameraResult.status] : "Đang lấy khung hình…"}</p>
+              : cameraResult ? cameraMessages[cameraResult.status] : cameraChecking ? "Đang kiểm tra khung hình…" : "Đang lấy khung hình…"}</p>
             {cameraResult?.status === "analyzed" && <p><strong>{resultLabel("camera", cameraResult)}</strong></p>}
           </div>}
         </section>
-        <section className="studio-card live-history" aria-labelledby="live-history-heading">
-          <h2 id="live-history-heading">Lịch sử kiểm tra trực tiếp</h2>
-          {history.length === 0 ? <p>Chưa có phản hồi từ máy chủ.</p> : (
+        <section className="live-history" aria-labelledby="live-history-heading">
+          <h3 id="live-history-heading">Lịch sử kiểm tra</h3>
+          <div className="history-divider" aria-hidden="true" />
+          {history.length === 0 ? <p className="studio-empty">Chưa có phản hồi từ máy chủ</p> : (
             <ol aria-label="Kết quả mới nhất trước">
               {history.map(({ id, time, source, number, result }) => {
                 const row = <>
-                  <strong>{source === "mic" ? "Đoạn âm thanh" : "Khung hình"} {number}</strong>
+                  <strong>{source === "mic" ? "Mic" : "Camera"} · {number}</strong>
                   <time dateTime={time.toISOString()}>{resultTime.format(time)}</time>
                   <span>{resultLabel(source, result)}
                     {result.utterance && ` · Lượt nói ${result.utterance.turn}, phần ${result.utterance.part}`}
@@ -499,8 +567,7 @@ export default function LiveCamera() {
             </ol>
           )}
         </section>
-        <section className="studio-card camera-options" aria-labelledby="device-settings">
-          <h2 id="device-settings">Thiết bị đầu vào</h2>
+        <div className="camera-options">
           <div className="options-fields">
             <label>Nguồn camera<select value={source} onChange={event => {
               stopCamera();
@@ -518,7 +585,7 @@ export default function LiveCamera() {
             </select></label>
             {centerOnly && <p id="camera-region-help">Đặt trọn khuôn mặt trong khung hướng dẫn trên hình xem trước.</p>}
           </div>
-        </section>
+        </div>
       </aside>
     </section>
   );

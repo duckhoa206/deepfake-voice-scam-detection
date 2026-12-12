@@ -1,12 +1,12 @@
-# AI-Scam cho Google Meet
+# CallGuard cho Google Meet
 
 Bản thử nội bộ dùng Chrome desktop 116+ và cuộc gọi Meet 1–1 có sự đồng ý của hai người. Tiện ích phân tích tiếng phát từ tab Meet và hình từ ô camera bạn chọn. Trang quản lý lưu cài đặt và lịch sử trên hồ sơ Chrome hiện tại.
 
 ## Cài và chạy
 
 1. Checkout nhánh `frontend` của repo trên máy.
-2. Trong Chrome, mở `chrome://extensions`, bật **Chế độ nhà phát triển** và bấm **Tải tiện ích đã giải nén**. Chọn thư mục `extension/` của repo. Ghim **AI-Scam cho Google Meet** trên thanh công cụ. Bạn cũng có thể mở thanh bên bằng `Alt+Shift+Y` nếu phím tắt khả dụng.
-3. Bấm biểu tượng **AI-Scam** để mở thanh bên Chrome cạnh trang hiện tại. Đổi cài đặt hoặc bấm **Thử thông báo** ngay trong thanh bên. Nếu chưa thấy thông báo, kiểm tra quyền thông báo của Chrome và chế độ Không làm phiền.
+2. Trong Chrome, mở `chrome://extensions`, bật **Chế độ nhà phát triển** và bấm **Tải tiện ích đã giải nén**. Chọn thư mục `extension/` của repo. Ghim **CallGuard cho Google Meet** trên thanh công cụ. Bạn cũng có thể mở thanh bên bằng `Alt+Shift+Y` nếu phím tắt khả dụng.
+3. Bấm biểu tượng **CallGuard** để mở thanh bên Chrome cạnh trang hiện tại. Đổi cài đặt hoặc bấm **Thử thông báo** trong **Cài đặt**. Nếu chưa thấy thông báo, kiểm tra quyền thông báo của Chrome và chế độ Không làm phiền.
 4. **Local** là máy chủ mặc định. Khi chọn Local, chạy backend Python và Vite theo [README gốc](../README.md), rồi kiểm tra `http://127.0.0.1:5173/api/health` trả `200`. Để dùng máy chủ đã triển khai, chọn **Vercel** trong thanh bên. Lựa chọn áp dụng từ phiên bảo vệ kế tiếp.
 5. Tham gia cuộc gọi Meet 1–1 rồi bấm **Bảo vệ cuộc gọi này** trên biểu tượng tiện ích. Nếu phân tích hình đang bật, chọn nút trên ô camera của đối phương. Nếu ô thay đổi, mở tiện ích và bấm **Chọn ô người đối diện**. Nhãn `ON` báo đang bảo vệ và `!` báo kết nối hoặc phân tích tạm gián đoạn.
 6. Mở lại thanh bên và xem **Tiếng từ tab Meet** khi người bên kia nói. Thanh mức âm cho biết tab đang có tín hiệu. Trong thanh bên, đối chiếu số đoạn thu, gửi, nhận phản hồi và bỏ qua, cùng trạng thái mô hình nội dung và giọng giả. Hai cảnh báo có thể xuất hiện độc lập ngay trong Meet và trong lịch sử.
@@ -18,7 +18,7 @@ Phân tích tiếng trên Vercel chờ tối đa 45 giây mỗi yêu cầu. Trê
 
 Mở thanh bên để xem tối đa 10 đoạn gần nhất, khoảng thời gian tính từ lúc bắt đầu thu và kết quả của nhánh lời nói. Mở từng đoạn để xem điểm từng nhánh và thời gian phản hồi. Chỉ các cảnh báo đi vào **Lịch sử cảnh báo**. Meet và Realtime cùng dùng model trên máy chủ đã chọn. Điểm giọng hiển thị và cảnh báo giọng tổng hợp dùng `voice_fake_score` sau khi backend điều chỉnh theo ngữ cảnh.
 
-Bật **Lọc nhiễu lời nói (HarmoChrono)** trước khi bắt đầu phiên nếu backend đã cài bộ lọc theo [hướng dẫn HarmoChrono](../backend/api/README.md#thử-harmochrono-với-mic-trực-tiếp-hoặc-meet). Tiện ích gửi WAV 48 kHz để backend lọc trước Whisper. Nhánh AASIST-L dùng tiếng gốc. Kiểm tra mục **Lọc nhiễu** trong chi tiết âm thanh để biết backend đã lọc hay dùng tiếng gốc.
+Bật **Lọc nhiễu lời nói** trước khi bắt đầu phiên nếu backend đã cài bộ lọc theo [hướng dẫn backend](../backend/api/README.md#thử-harmochrono-với-mic-trực-tiếp-hoặc-meet). Tiện ích gửi WAV 48 kHz để backend lọc trước Whisper. Nhánh AASIST-L dùng tiếng gốc. Kiểm tra mục **Chi tiết âm thanh** để biết backend đã lọc hay dùng tiếng gốc.
 
 ## Kiểm thử trên Meet thật
 

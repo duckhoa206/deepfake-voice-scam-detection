@@ -63,7 +63,8 @@ Khi request hợp lệ, API gửi thời gian xử lý bằng header `Server-Tim
 
 Chạy theo [hướng dẫn ở gốc repo](../../README.md). Server đọc `HOST` (mặc định `127.0.0.1`), `PORT` (mặc định `8000`) và `MAX_CONCURRENCY` (mặc định `1`). `--port` ưu tiên hơn `PORT`. Server nạp checkpoint trước khi phục vụ HTTP. Dùng `PREWARM_MODELS=0` để nạp ở request đầu tiên.
 
-Dockerfile chạy `python models/provision_checkpoints.py` để tải checkpoint vào `models/checkpoints/`. Mặc định script chuẩn bị Xception + YuNet với SHA-256 ghim trong [script](../../models/provision_checkpoints.py), cùng [manifest âm thanh](../../models/voice-checkpoints.json). `FACE_MODEL=dima806` chọn [manifest baseline dima806](../../models/face-checkpoint.json). Có thể chạy cùng lệnh từ gốc repo để chuẩn bị mô hình cho local. Script dùng lại các tệp đã khớp SHA-256. Git bỏ qua các tệp checkpoint. Container phân tích offline và lắng nghe trên `0.0.0.0:8000` theo mặc định.
+Chạy `python models/provision_checkpoints.py` từ gốc repo để chuẩn bị checkpoint trong `models/checkpoints/`. Dockerfile cũng chạy lệnh này khi build. Mặc định script chuẩn bị Xception + YuNet với SHA-256 ghim trong [script](../../models/provision_checkpoints.py), cùng [manifest âm thanh](../../models/voice-checkpoints.json). `FACE_MODEL=dima806` chọn [manifest baseline dima806](../../models/face-checkpoint.json). Script dùng lại các tệp đã khớp SHA-256. Git bỏ qua các tệp checkpoint. Container phân tích offline và lắng nghe trên `0.0.0.0:8000` theo mặc định.
+Bundle âm thanh gồm AASIST-L, Whisper base và multilingual-e5-small.
 
 Để chuẩn bị checkpoint embedding từ Hugging Face trên máy có mạng, chạy từ gốc repo.
 
@@ -88,12 +89,6 @@ curl --fail http://127.0.0.1:8000/api/health
 ```
 
 [Cấu hình Vercel Services](../../vercel.json) định tuyến thẳng vào container và giữ đường dẫn `/api`. Cấu hình `frontend/vercel.mjs` cũ đọc `BACKEND_URL` để trỏ tới một backend HTTPS riêng. Với cấu hình Services hiện tại, `BACKEND_URL` chỉ dùng cho [proxy local của Vite](../../frontend/vite.config.js).
-
-### Thử HarmoChrono với mic trực tiếp hoặc Meet
-
-Gửi `{"media_type":"audio","audio_wav":"<WAV PCM16 mono 48 kHz base64>","enhance_context":true}`. Trường `context_audio` là `harmochrono` khi lọc thành công hoặc `original` khi máy chủ dùng tiếng gốc. Gửi `"enhance_context":"true"` hoặc dùng trường này với video trả `400 invalid_media`.
-
-Cài `harmochrono[resample]==1.0.0` và cấu hình `HARMOCHRONO_MODEL` trỏ tới [checkpoint Base INT8](https://huggingface.co/VoVanPhuc/HarmoChrono/blob/main/base/model_int8.onnx). Với mic trực tiếp, bật `VITE_HARMOCHRONO=1` khi chạy Vite. Với Meet, bật **Lọc nhiễu lời nói** trước khi bắt đầu phiên. Backend thử lọc đoạn WAV 48 kHz tối đa 5 giây trước Whisper và dùng bản gốc cho AASIST-L.
 
 ## Thử Face Detection và Face Crop với dima806
 
@@ -128,3 +123,9 @@ Mỗi khung hình cần đúng một khuôn mặt do YuNet phát hiện. Khi m�
 **Cấu hình mặc định nhóm chọn** là Xception + YuNet, `FACE_PADDING=0` (không thêm lề), đúng một khuôn mặt, resize 256 × 256. Camera đặt chu kỳ gửi 500 ms (mục tiêu 2 FPS khi xử lý kịp), dùng điểm trực tiếp từng khung, chưa áp dụng EMA. Mic và camera vẫn dùng chung hàng chờ nên tốc độ thực tế phụ thuộc tải máy. Hai ngưỡng 0,40 / 0,70 giữ làm baseline, chưa phải ngưỡng đã hiệu chỉnh cho cấu hình này. Video tải lên nhiều khung vẫn tổng hợp điểm theo công thức đã mô tả.
 
 Xception đọc `FACE_PADDING` nếu cần chạy đối chứng. Để tái lập pilot SWAN-DF cũ có padding 15%, đặt rõ `FACE_MODEL=xception FACE_PADDING=0.15`.
+
+### Thử HarmoChrono với mic trực tiếp hoặc Meet
+
+Gửi `{"media_type":"audio","audio_wav":"<WAV PCM16 mono 48 kHz base64>","enhance_context":true}`. Trường `context_audio` là `harmochrono` khi lọc thành công hoặc `original` khi máy chủ dùng tiếng gốc. Gửi `"enhance_context":"true"` hoặc dùng trường này với video trả `400 invalid_media`.
+
+Cài `harmochrono[resample]==1.0.0` và cấu hình `HARMOCHRONO_MODEL` trỏ tới [checkpoint Base INT8](https://huggingface.co/VoVanPhuc/HarmoChrono/blob/main/base/model_int8.onnx). Với mic trực tiếp, bật `VITE_HARMOCHRONO=1` khi chạy Vite. Với Meet, bật **Lọc nhiễu lời nói** trước khi bắt đầu phiên. Backend thử lọc đoạn WAV 48 kHz tối đa 5 giây trước Whisper và dùng bản gốc cho AASIST-L.

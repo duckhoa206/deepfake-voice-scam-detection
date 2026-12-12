@@ -12,6 +12,17 @@
   let alertHost;
   let alertStack;
 
+  const overlayStyle = `
+    :host { color: #f1ede6; font: 14px/1.5 "Be Vietnam Pro", system-ui, sans-serif; }
+    section { box-sizing: border-box; background: #1e1e1e; border: 1px solid #77736c; border-radius: 8px; padding: 16px; }
+    strong { font-weight: 600; }
+    p { margin: 4px 0 12px; color: #b8b3ac; }
+    button { min-height: 40px; padding: 4px 12px; border: 1px solid #77736c; border-radius: 8px;
+      background: #1e1e1e; color: #f1ede6; font: inherit; cursor: pointer; }
+    button:hover { background: #302820; }
+    button:focus-visible { outline: 2px solid #efbb85; outline-offset: 2px; }
+  `;
+
   function buttons() {
     return document.querySelectorAll('button, [role="button"]');
   }
@@ -74,26 +85,23 @@
     const host = document.createElement("div");
     const shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = `
-      :host { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; font: 15px system-ui, sans-serif; color: #fff; }
-      section { position: fixed; inset: auto 16px 16px auto; width: min(330px, calc(100vw - 32px)); box-sizing: border-box;
-        padding: 16px; background: #191c22; border: 1px solid #f4c691; border-radius: 10px; pointer-events: auto; }
-      button { pointer-events: auto; min-height: 44px; padding: 6px 12px; margin: 4px; font: inherit;
-        font-weight: 600; color: #211810; background: #f4c691; border: 0; border-radius: 6px; }
-      button:focus-visible { outline: 3px solid #fff; }
-      .tile { position: fixed; }
-      p { margin: 8px 0; }
+    style.textContent = overlayStyle + `
+      :host { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
+      section { position: fixed; inset: auto 16px 16px auto; width: min(330px, calc(100vw - 32px)); pointer-events: auto; }
+      section button + button { margin-inline-start: 8px; }
+      .tile { position: fixed; pointer-events: auto; background: #f1ede6; color: #151515; font-weight: 600; }
+      .tile:hover { background: #dcd8d1; }
     `;
     const panel = document.createElement("section");
     panel.setAttribute("aria-label", "Chọn ô video của người đối diện");
     const title = document.createElement("strong");
-    title.textContent = "Chọn ô của người đối diện";
+    title.textContent = "Chọn ô video";
     const instructions = document.createElement("p");
     instructions.textContent = videos.length
-      ? "Chọn nút trên ô camera của người đối diện. Khi bố cục thay đổi, hãy chọn lại từ tiện ích."
-      : "Chưa thấy ô video đang phát. Bật camera của người đối diện rồi thử lại.";
+      ? "Bấm Chọn trên ô camera của người đối diện."
+      : "Chưa có ô camera đang phát.";
     const refresh = document.createElement("button");
-    refresh.textContent = "Tìm lại ô video";
+    refresh.textContent = "Tìm lại";
     refresh.onclick = makePicker;
     const dismiss = document.createElement("button");
     dismiss.textContent = "Đóng";
@@ -131,16 +139,11 @@
       alertHost = document.createElement("div");
       const shadow = alertHost.attachShadow({ mode: "closed" });
       const style = document.createElement("style");
-      style.textContent = `
+      style.textContent = overlayStyle + `
         :host { position: fixed; top: 60px; right: 16px; z-index: 2147483647;
-          width: min(360px, calc(100vw - 32px)); color: #fff; font: 15px/1.4 system-ui, sans-serif; }
-        section { padding: 14px; margin-bottom: 8px; background: #28171b; border: 1px solid #ff9ca3;
-          border-radius: 12px; box-shadow: 0 8px 24px #0006; }
-        strong { color: #ffc4c8; }
-        p { margin: 4px 0 8px; }
-        button { min-height: 44px; padding: 0 12px; border: 1px solid #ff9ca3; border-radius: 6px;
-          background: transparent; color: #fff; font: inherit; }
-        button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+          width: min(360px, calc(100vw - 32px)); }
+        section { margin-bottom: 8px; border-inline-start: 4px solid #a95c61; background: #352127; }
+        strong { color: #ffbeb5; }
       `;
       shadow.append(style, document.createElement("div"));
       document.body.append(alertHost);
@@ -154,7 +157,13 @@
     const detail = document.createElement("p");
     const dismiss = document.createElement("button");
     dismiss.textContent = "Đóng cảnh báo";
-    dismiss.onclick = () => panel.remove();
+    dismiss.onclick = () => {
+      panel.remove();
+      if (!alertStack.childElementCount) {
+        alertHost.remove();
+        alertHost = alertStack = undefined;
+      }
+    };
     panel.append(content, dismiss);
     alertStack.querySelector(`[data-type="${type}"]`)?.remove();
     alertStack.prepend(panel);

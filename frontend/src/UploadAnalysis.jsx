@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { useGSAP } from "@gsap/react";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { extractFrames, getMediaType } from "./media";
 import AnalysisDetails from "./AnalysisDetails";
 import { encodeAudioWav, maxAudioSeconds } from "./audio";
 import "./upload.css";
+
+gsap.registerPlugin(useGSAP, ScrollTrigger);
 
 const riskMessages = {
   high: ["Mức nghi vấn cao", "Mô hình phát hiện dấu hiệu đáng ngờ trong tệp."],
@@ -35,12 +40,37 @@ function getResultMessage(result) {
   return resultMessages[result.status];
 }
 
-export default function UploadAnalysis() {
+export default function UploadAnalysis({ standalone }) {
+  const workspace = useRef(null);
+  const intro = useRef(null);
   const pending = useRef(null);
   const [selection, setSelection] = useState(null);
   const [includeAudio, setIncludeAudio] = useState(false);
   const [result, setResult] = useState(null);
   const [progress, setProgress] = useState("");
+
+  useGSAP(() => {
+    if (standalone) return;
+    const media = gsap.matchMedia();
+    media.add("(prefers-reduced-motion: no-preference)", () => {
+      const timeline = gsap.timeline({
+        defaults: { ease: "none" },
+        scrollTrigger: {
+          trigger: intro.current,
+          start: "top 90%",
+          end: "clamp(top center)",
+          scrub: true,
+        },
+      });
+      timeline.fromTo(".upload-scroll-line", { scaleX: 0 }, { scaleX: 1 }, 0)
+        .fromTo(".workspace-intro > :is(h2, p)", { y: 12 }, { y: 0 }, 0);
+
+      const observer = new ResizeObserver(() => timeline.scrollTrigger.refresh());
+      observer.observe(workspace.current.parentElement);
+      return () => observer.disconnect();
+    });
+    return () => media.revert();
+  }, { scope: workspace, dependencies: [standalone], revertOnUpdate: true });
 
   useEffect(() => () => pending.current?.abort(), []);
 
@@ -124,75 +154,70 @@ export default function UploadAnalysis() {
 
   const hasBreakdown = result?.status === "analyzed" && Boolean(result.risk_level);
   const message = getResultMessage(result);
+  const showOutput = Boolean(progress || (selection && message));
 
   return (
-    <div>
-      <div className="page-content">
-        <header className="intro">
-          <h1>Kiểm tra ảnh, video và âm thanh</h1>
-          <p>Ai đó nhờ chuyển tiền qua ảnh, video hoặc tin nhắn thoại? Kiểm tra nội dung trước khi phản hồi.</p>
-        </header>
+    <section ref={workspace} id="tai-tep" className="workspace upload-workspace" data-output={showOutput} tabIndex={-1} aria-labelledby="upload-heading">
+      <header ref={intro} className="workspace-intro">
+        <span className="upload-scroll-line" aria-hidden="true" />
+        <h2 id="upload-heading">Kiểm tra tệp</h2>
+        <p>Kiểm tra ảnh, video hoặc tin nhắn thoại trước khi làm theo yêu cầu chuyển tiền.</p>
+      </header>
 
-        <div className="layout">
-          <section className="panel" aria-label="Tải ảnh, video hoặc âm thanh">
-            <form onSubmit={analyze}>
-              <h2>Chọn ảnh, video hoặc âm thanh</h2>
-              <p id="supported-formats" className="field-help">Ảnh JPG, PNG, WebP. Video MP4, MOV, WebM. Âm thanh WAV, MP3, M4A và các định dạng trình duyệt hỗ trợ.</p>
-              <label className="file-picker">
-                <input
-                  id="media-file"
-                  type="file"
-                  accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,.wav,.mp3,.m4a,.aac,.ogg,.opus,.flac,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,audio/*"
-                  aria-describedby="supported-formats"
-                  disabled={Boolean(progress)}
-                  onChange={selectMedia}
-                />
-                <span>{selection ? "Đổi tệp" : "Chọn tệp"}</span>
-              </label>
+      <section className="surface-panel upload-panel" aria-label="Tải ảnh, video hoặc âm thanh">
+        <form onSubmit={analyze}>
+          <h3>Chọn ảnh, video hoặc âm thanh</h3>
+          <p id="supported-formats" className="field-help">Ảnh JPG, PNG, WebP · Video MP4, MOV, WebM · Âm thanh WAV, MP3, M4A và các định dạng trình duyệt hỗ trợ</p>
+          <label className="file-picker" data-selected={Boolean(selection)}>
+            <input
+              id="media-file"
+              type="file"
+              accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,.wav,.mp3,.m4a,.aac,.ogg,.opus,.flac,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,audio/*"
+              aria-describedby="supported-formats"
+              disabled={Boolean(progress)}
+              onChange={selectMedia}
+            />
+            <span>{selection ? "Đổi tệp" : "Chọn tệp"}</span>
+          </label>
+          {!selection && message && (
+            <p className="field-help" role="alert">{message[0]}. {message[1]}</p>
+          )}
 
-              {selection && (
-                <figure className="preview">
-                  {selection.type === "video" ? (
-                    <video src={selection.url} controls preload="metadata" playsInline aria-label="Video đã chọn" />
-                  ) : selection.type === "audio" ? (
-                    <audio src={selection.url} controls preload="metadata" aria-label="Âm thanh đã chọn" />
-                  ) : (
-                    <img src={selection.url} alt="Ảnh đã chọn để kiểm tra" />
-                  )}
-                  <figcaption>{selection.file.name}</figcaption>
-                </figure>
+          {selection && (
+            <figure className="preview">
+              {selection.type === "video" ? (
+                <video src={selection.url} controls preload="metadata" playsInline aria-label="Video đã chọn" />
+              ) : selection.type === "audio" ? (
+                <audio src={selection.url} controls preload="metadata" aria-label="Âm thanh đã chọn" />
+              ) : (
+                <img src={selection.url} alt="Ảnh đã chọn để kiểm tra" />
               )}
-              {selection?.type === "video" && (
-                <label className="audio-option">
-                  <input type="checkbox" checked={includeAudio} disabled={Boolean(progress)}
-                    onChange={event => { setIncludeAudio(event.target.checked); setResult(null); }} />
-                  Gửi kèm tiếng trong video (tối đa 30 giây)
-                </label>
-              )}
-              {selection?.type === "audio" && <p className="field-help">Đoạn âm thanh tối đa 30 giây.</p>}
+              <figcaption>{selection.file.name}</figcaption>
+            </figure>
+          )}
+          {selection?.type === "video" && (
+            <label className="audio-option">
+              <input type="checkbox" checked={includeAudio} disabled={Boolean(progress)}
+                onChange={event => { setIncludeAudio(event.target.checked); setResult(null); }} />
+              Gửi kèm tiếng trong video (tối đa 30 giây)
+            </label>
+          )}
+          {selection?.type === "audio" && <p className="field-help">Đoạn âm thanh tối đa 30 giây.</p>}
 
-              <button type="submit" disabled={!selection || Boolean(progress)}>Kiểm tra tệp</button>
-            </form>
+          <button type="submit" disabled={!selection || Boolean(progress)}>Kiểm tra tệp</button>
+        </form>
+      </section>
 
-            <div role="status" aria-live="polite" aria-atomic="true">
-              {progress && <p className="progress">{progress}</p>}
-              {message && (
-                <div className="result" data-risk={result.risk}>
-                  <h2>{message[0]}</h2>
-                  <p>{message[1]}</p>
-                  {hasBreakdown && <AnalysisDetails result={result} />}
-                </div>
-              )}
-            </div>
-          </section>
-
-          <aside className="verification" aria-labelledby="verify-title">
-            <h2 id="verify-title">Xác minh trước khi chuyển tiền</h2>
-            <p>Gọi lại cho người thân theo số quen thuộc mà bạn đã lưu. Chờ họ xác nhận yêu cầu chuyển tiền trước khi thực hiện giao dịch.</p>
-            <p className="field-help">Web gửi các khung hình mẫu từ video. Để gửi thêm tiếng, bật tùy chọn gửi kèm tiếng.</p>
-          </aside>
-        </div>
+      <div className="upload-output" role="status">
+        {progress && <p className="surface-panel">{progress}</p>}
+        {showOutput && message && (
+          <div className="result" data-risk={result.risk}>
+            <h3>{message[0]}</h3>
+            <p>{message[1]}</p>
+            {hasBreakdown && <AnalysisDetails result={result} />}
+          </div>
+        )}
       </div>
-    </div>
+    </section>
   );
 }
