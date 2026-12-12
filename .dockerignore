@@ -15,9 +15,9 @@ models/checkpoints/*
 !models/checkpoints/clovaai/aasist/*/
 !models/checkpoints/clovaai/aasist/*/*
 !models/checkpoints/openai/
-!models/checkpoints/openai/whisper-tiny/
-!models/checkpoints/openai/whisper-tiny/*/
-!models/checkpoints/openai/whisper-tiny/*/*
+!models/checkpoints/openai/whisper-base/
+!models/checkpoints/openai/whisper-base/*/
+!models/checkpoints/openai/whisper-base/*/*
 !models/checkpoints/dima806/
 !models/checkpoints/dima806/deepfake_vs_real_image_detection/
 !models/checkpoints/dima806/deepfake_vs_real_image_detection/*/

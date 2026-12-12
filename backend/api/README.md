@@ -54,7 +54,7 @@ Với request có audio, `insufficient_quality` và `model_unavailable` trả sc
 
 Chạy theo [hướng dẫn ở gốc repo](../../README.md). Server đọc `HOST` (mặc định `127.0.0.1`), `PORT` (mặc định `8000`) và `MAX_CONCURRENCY` (mặc định `1`). `--port` ưu tiên hơn `PORT`. Server nạp checkpoint trước khi phục vụ HTTP. Dùng `PREWARM_MODELS=0` để nạp ở request đầu tiên.
 
-Chuẩn bị bundle đã kiểm tra SHA-256 trong `models/checkpoints/` theo [bản thiết kế](../../docs/superpowers/plans/2026-12-12-voice-detector.md#4-chuẩn-bị-checkpoint-và-chạy-offline). Bundle gồm AASIST-L, Whisper tiny và checkpoint hình dima806. Git bỏ qua thư mục checkpoint, vì vậy bước build trên CI cần lấy bundle từ kho artifact trước. Image chạy offline và đặt `HOST=0.0.0.0`.
+Chuẩn bị bundle trong `models/checkpoints/` gồm AASIST-L, Whisper base và checkpoint hình dima806. Dùng đúng revision và SHA-256 trong [manifest âm thanh](../../models/voice-checkpoints.json) và đường dẫn checkpoint trong [detector hình ảnh](../src/detector.py). Git bỏ qua thư mục checkpoint, vì vậy bản build dùng Git cần lấy bundle từ kho artifact. Image chạy offline, lắng nghe trên `0.0.0.0:8000` theo mặc định.
 
 ```bash
 docker build -t ai-scam-backend .
@@ -62,4 +62,4 @@ docker run --rm --cpus 2 --memory 4g -p 8000:8000 ai-scam-backend
 curl --fail http://127.0.0.1:8000/api/health
 ```
 
-Trỏ `BACKEND_URL` của Vercel Preview tới HTTPS origin của container. [Rewrite Vercel](../../frontend/vercel.mjs) và [proxy Vite](../../frontend/vite.config.js) đều giữ đường dẫn `/api`.
+[Cấu hình Vercel Services](../../vercel.json) định tuyến thẳng vào container và giữ đường dẫn `/api`. Khi chạy Vite riêng, [proxy local](../../frontend/vite.config.js) chuyển cùng đường dẫn tới server Python.

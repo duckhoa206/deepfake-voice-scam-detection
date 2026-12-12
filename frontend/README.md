@@ -23,7 +23,7 @@ Chọn **Tải tệp** ở thanh đầu trang để kiểm tra ảnh, video ho�
 
 ## Đầu ra frontend cho nhóm voice và hình ảnh
 
-Trình duyệt gửi **`POST /api/analyze`** với `Content-Type: application/json`. Khi chạy local, Vite chuyển request tới **`http://127.0.0.1:8000/api/analyze`** theo mặc định. Khi deploy, Vercel chuyển tới **`${BACKEND_URL}/api/analyze`**. Điểm nhận của nhóm backend là [`backend/api/analyze.py`](../backend/api/analyze.py).
+Trình duyệt gửi **`POST /api/analyze`** với `Content-Type: application/json`. Khi chạy Vite riêng, proxy mặc định là **`http://127.0.0.1:8000/api/analyze`**. Với Vercel Services, [`vercel.json`](../vercel.json) chuyển đường dẫn này sang service `backend` trên cùng tên miền. Điểm nhận của nhóm backend là [`backend/api/analyze.py`](../backend/api/analyze.py).
 
 Handler giải mã `audio_wav` và chuyển byte WAV vào [`analyze_voice`](../backend/src/voice_detector.py). Với `frames`, backend giải mã, kiểm tra chất lượng ảnh rồi chuyển từng khung hợp lệ vào [`predict_frame`](../backend/src/detector.py).
 
