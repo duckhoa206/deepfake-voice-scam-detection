@@ -1,5 +1,5 @@
-/* Hallmark · theme: night console (user reference) · scope: app · redesign: restyle · signature: monitor frame */
-/* Critique: dark instrument surfaces frame the call preview, with amber reserved for actions and active states. */
+/* Hallmark · theme: night console with Ribbon background · scope: app · signature: monitor against a rain-lit horizon */
+/* Critique: the sky moves behind the workspace while opaque panels keep the camera and its controls legible. */
 /* Hallmark · waive 28b · video hidden until the camera is active or a user selects a file, outside initial paint · the camera and file previews should show only the media the user provided */
 @import "./fonts/be-vietnam-pro.css";
 
@@ -8,7 +8,13 @@
   --muted: #b0b9c5;
   --surface: #171e27;
   --canvas: #0d1219;
-  --canvas-edge: #131e2b;
+  --ribbon-sky: #101725;
+  --ribbon-mist: #233247;
+  --ribbon-ridge-far: #202b3c;
+  --ribbon-ridge-near: #151e2b;
+  --ribbon-glow: #b8764b35;
+  --ribbon-rain: #cee0f5;
+  --ribbon-window: #ffcf92;
   --line: #323d4a;
   --control-border: #606d7d;
   --accent: #efbb85;
@@ -51,14 +57,27 @@
 html, body { overflow-x: clip; }
 body {
   margin: 0;
-  background: radial-gradient(ellipse at 50% 100%, var(--canvas-edge), var(--canvas) 80%);
   font-size: var(--text-body);
   line-height: 1.6;
   font-variant-numeric: tabular-nums;
 }
 a { color: inherit; }
 #root { display: flex; flex-direction: column; min-height: 100dvh; }
-#root > main { flex: 1; }
+#root > main { flex: 1; position: relative; isolation: isolate; }
+
+.ribbon-background {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: min(100%, clamp(32rem, 90svh, 64rem));
+  background:
+    radial-gradient(ellipse 58% 20% at 37% 74%, var(--ribbon-glow), transparent),
+    radial-gradient(ellipse 95% 44% at 50% 72%, var(--ribbon-mist), transparent),
+    linear-gradient(var(--ribbon-sky), var(--canvas));
+  pointer-events: none;
+}
+
+.ribbon-background canvas { display: block; width: 100%; height: 100%; }
 
 h1 {
   margin: 0;
