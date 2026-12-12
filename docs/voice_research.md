@@ -119,3 +119,35 @@ Bảng tổng hợp dưới đây liệt kê các mô hình nhẹ và thành ph�
 1. **Giờ 0–6 (Thiết lập đường ống tiền xử lý & Baseline nhẹ)**: Dựng pipeline chuẩn hóa 16 kHz mono, cân bằng biên độ đỉnh về 1,0, tích hợp VAD cắt khoảng lặng (> 0,2 giây) và bộ đệm cửa sổ trượt 4 giây. Tải checkpoint **AASIST-L** hoặc **Whisper `tiny.en` + MesoNet/SpecRNet**, xuất sang định dạng ONNX Runtime cho CPU để kiểm tra mức tiêu thụ RAM và tốc độ xử lý thực tế.
 2. **Giờ 6–16 (Tích hợp nhánh Ngữ nghĩa & Tăng cường chống codec)**: Tích hợp bộ giải mã **Whisper `tiny.en`** chạy song song (tái sử dụng encoder nếu dùng nhánh Whisper âm học) để trích xuất văn bản và đối chiếu bộ từ khóa rủi ro. Nếu có dữ liệu gọi thoại nội bộ hoặc tập mẫu giả lập, tinh chỉnh nhanh lớp phân loại cuối (giữ đóng băng backbone) với dữ liệu đã qua mô phỏng codec 8 kHz (a-law, $\mu$-law, GSM, Opus).
 3. **Giờ 16–24 (Hiệu chuẩn LLR & Kiểm thử ngưỡng)**: Dùng hồi quy logistic hiệu chuẩn điểm số đầu ra của nhánh âm học thành LLR, thiết lập logic kết hợp điểm rủi ro âm học và điểm từ khóa theo chi phí ưu tiên bắt sót ($C_{\text{fa}} > C_{\text{miss}}$), và kiểm thử toàn luồng với các mẫu âm thanh có khoảng lặng dài, nén 8 kHz và giọng nói biểu cảm.
+## Probe Whisper-base cho giọng nói tiếng Việt
+
+Pipeline lấy cùng hidden states của encoder Whisper-base dùng cho phiên âm tiếng Việt. Probe tính mean và độ lệch chuẩn của các frame có audio để tạo vector 1.024 chiều. Bộ phân loại lấy trung bình xác suất của ba Logistic Regression có StandardScaler và sigmoid calibration. Backend thực hiện phép nhân vector trên CPU trong lượt phiên âm hiện có.
+
+Khi cả hai nhánh âm học sẵn sàng, `voice_fake_score` lấy 80% điểm Whisper và 20% điểm AASIST-L đã hiệu chỉnh. Nếu một nhánh lỗi thì dùng nhánh khả dụng. Nếu HarmoChrono xử lý thành công âm thanh dành cho phiên âm, điểm âm học lấy từ AASIST-L trên âm thanh gốc. Nếu đã chấm được nội dung và `scam_intent_score < 0.30`, backend giới hạn điểm giọng nói ở 0,69 trước khi gọi hàm tổng hợp API. Một điểm khuôn mặt cao vẫn có thể đưa kết quả video lên mức cao. Khi nội dung thiếu dữ liệu, điểm giọng nói được dùng trực tiếp.
+
+Probe học từ tiếng Việt thật trong VIVOS của AILAB/VNU-HCM và các cuộc gọi tổng hợp OneVoice. Script cắt các đoạn từ OneVoice để phân bố thời lượng gần với clip thật. Mỗi lớp có tối đa 12 biến thể ghi âm cục bộ dành riêng cho train. Train chia 50% mẫu mỗi lớp qua các cấu hình AAC/MP3 32–64 kb/s, có hoặc không qua băng hẹp 8 kHz và trộn nhiễu nhẹ. Validation giữ riêng 20% theo nhóm người nói chính và chấm cùng các bản ghi ở hai điều kiện gốc và qua codec. Các giọng khách hàng của OneVoice có thể lặp giữa các nhóm tổng đài viên. Validation đo phân biệt VIVOS và OneVoice dưới các kênh đã mô phỏng, còn kiểm tra micro trực tiếp cần bản ghi từ thiết bị thật. Hai tập nguồn công bố theo CC BY-NC-SA 4.0. [VIVOS](https://huggingface.co/datasets/duymanh1606/vietnamese_asr) · [OneVoice](https://huggingface.co/datasets/nhatminh/OneVoice)
+
+### Kết quả validation ngày 12/12/2026
+
+Lần huấn luyện dùng seed 42, 1.440 clip train và 360 clip validation cân bằng. Hai shard VIVOS từ revision `851c7ed399625a22da0ddf4037c76fed830c30fe` đã được đối chiếu SHA-256 trước khi dùng lại từ đĩa. Encoder chạy FP32 trên CPU do máy không có CUDA khả dụng. Checkpoint đầu ra có kích thước 24.420 byte. Accuracy, F1 và tỷ lệ báo giả trên clip thật được tính ở ngưỡng 0,50 của probe.
+
+| Validation | Accuracy | F1 | ROC-AUC | Tỷ lệ báo giả trên clip thật |
+| --- | ---: | ---: | ---: | ---: |
+| Gốc | 96,11% | 0,9617 | 0,9946 | 5,56% |
+| Qua codec | 95,56% | 0,9558 | 0,9894 | 5,00% |
+
+### Kiểm thử qua API trên CPU
+
+Gửi WAV PCM16 mono 16 kHz, giải mã từ tệp gốc bằng FFmpeg, qua `POST /api/analyze`. Mỗi request chạy encoder Whisper một lần. Tổng cho năm request trên Intel Core i5-11400H với hai luồng là 14,25 giây thực và 28,46 giây CPU sau khi nạp checkpoint trong 8,58 giây. Bốn tệp đầu đã góp biến thể vào train và được dùng để kiểm tra tích hợp. Bản ghi câu hỏi họp nằm ngoài train.
+
+| Tệp | AASIST-L | Probe | Điểm giọng nói API | Ý đồ lừa đảo | Mức API |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `Voice002.wav` | 0,624 | 0,148 | 0,243 | 0,745 | Cao |
+| `Voice003-2.m4a` | 0,266 | 0,110 | 0,141 | 0,000 | Thấp |
+| `Voice004.m4a` | 0,347 | 0,308 | 0,315 | 0,000 | Thấp |
+| `voice-neural.wav` | 0,791 | 0,587 | 0,628 | 0,000 | Chưa chắc chắn |
+| `Voice_group_meeting.m4a` | 0,999 | 0,241 | 0,392 | 0,000 | Thấp |
+
+Chromium qua proxy Vite báo mức thấp khi phát bản ghi câu hỏi họp qua micro ảo 48 kHz, với điểm giọng nói 0,357. Khi tải lên `Voice003-2.m4a`, `Voice004.m4a` và `Voice_group_meeting.m4a` qua giao diện, cả ba phản hồi HTTP 200 và có mức thấp.
+
+`PYTHONPATH=backend OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 .venv/bin/python -m unittest discover -s backend/tests -p 'test_*.py' -v` chạy thành công 20/20 test với checkpoint mới. `HF_HUB_OFFLINE=1 .venv/bin/python models/provision_checkpoints.py` xác minh được toàn bộ checkpoint cục bộ.

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from api.analyze import handle_analysis, send_json
 from api.health import handler as HealthHandler
 from src.detector import _load_detector
-from src.voice_detector import _load_acoustic, _load_whisper
+from src.voice_detector import _load_acoustic, _load_embedding, _load_whisper
 
 
 LOG = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ LOG = logging.getLogger(__name__)
 
 def prewarm_checkpoints():
     for name, load in (("face", _load_detector), ("voice", _load_acoustic),
-                       ("context", _load_whisper)):
+                       ("whisper", _load_whisper), ("embedding", _load_embedding)):
         started = perf_counter()
         try:
             load()
