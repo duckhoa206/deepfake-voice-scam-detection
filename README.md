@@ -46,6 +46,8 @@ npm run dev
 
 Mở [127.0.0.1:5173](http://127.0.0.1:5173) hoặc địa chỉ Vite in ra. Chọn ảnh hoặc video, rồi bấm **Kiểm tra tệp**. Vite chuyển các request `/api` đến backend.
 
+Để thử giao diện với Xception + YuNet trên CPU, dùng tùy chọn `FACE_MODEL=xception`. [Hướng dẫn chạy thử Xception + YuNet](backend/api/README.md#chạy-thử-xception--yunet)
+
 ## Kiểm tra nhanh
 
 - Từ gốc repo, kiểm tra API bằng `curl --fail http://127.0.0.1:8000/api/health`. Kết quả là `{"status": "ok"}`.

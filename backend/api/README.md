@@ -65,3 +65,19 @@ curl --fail http://127.0.0.1:8000/api/health
 ```
 
 [Cấu hình Vercel Services](../../vercel.json) định tuyến thẳng vào container và giữ đường dẫn `/api`. Khi chạy Vite riêng, [proxy local](../../frontend/vite.config.js) chuyển cùng đường dẫn tới server Python.
+
+## Chạy thử Xception + YuNet
+
+Từ gốc repo, dùng môi trường backend đã cài `backend/requirements.txt`.
+
+```bash
+backend/.venv/bin/python -m pip install opencv-python-headless==4.12.0.88
+backend/.venv/bin/python models/provision_checkpoints.py --xception
+FACE_MODEL=xception OMP_NUM_THREADS=4 backend/.venv/bin/python backend/server.py --port 8011
+```
+
+Trong terminal khác, từ gốc repo, chạy `cd frontend && npm ci && BACKEND_URL=http://127.0.0.1:8011 npm run dev`. Mở địa chỉ Vite in ra, rồi chọn **Trực tiếp** hoặc **Tải tệp**.
+
+Để thử cả mic, tải thêm checkpoint âm thanh bằng `backend/.venv/bin/python models/provision_checkpoints.py`.
+
+Mỗi khung hình cần đúng một khuôn mặt do YuNet phát hiện. Khi mọi khung đều thiếu khuôn mặt dùng được, nhánh hình ảnh trả `insufficient_quality`. Checkpoint Xception của DeepfakeBench dùng giấy phép CC BY-NC 4.0 và cấu hình này dành cho thử nghiệm phi thương mại. [Báo cáo SWAN-DF](../../models/reports/swan-four-models/README.md) · [Checkpoint DeepfakeBench](https://github.com/SCLBD/DeepfakeBench/releases/tag/v1.0.1) · [Giấy phép DeepfakeBench](https://github.com/SCLBD/DeepfakeBench/blob/main/LICENSE)

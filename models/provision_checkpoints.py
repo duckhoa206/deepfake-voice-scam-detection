@@ -1,5 +1,6 @@
-"""Install the pinned CPU models during the container build."""
+"""Install pinned CPU checkpoints for the default build or local Xception pilot."""
 
+import argparse
 import json
 import sys
 from hashlib import file_digest
@@ -20,6 +21,20 @@ AASIST_PATHS = {
     "AASIST-L.pth": "models/weights/AASIST-L.pth",
     "AASIST.py": "models/AASIST.py",
 }
+XCEPTION_FILES = (
+    (
+        "deepfakebench/xception_best.pth",
+        "dd61186f9ac8e99aae85982cae338b555dfaeef042f6b699e5a55cae3998ba47",
+        "https://github.com/SCLBD/DeepfakeBench/releases/download/v1.0.1/xception_best.pth",
+    ),
+    (
+        "yunet/face_detection_yunet_2023mar.onnx",
+        "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+        "https://media.githubusercontent.com/media/opencv/opencv_zoo/"
+        "f12e12798e8314f7c074a6656816c048dcc95b7a/"
+        "models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+    ),
+)
 
 
 def sources(repo, revision, name):
@@ -83,4 +98,13 @@ def provision():
 
 
 if __name__ == "__main__":
-    provision()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--xception", action="store_true", help="Install Xception and YuNet for the local pilot.")
+    if parser.parse_args().xception:
+        for relative_path, expected, url in XCEPTION_FILES:
+            target = MODELS_DIR / "checkpoints" / relative_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            install_file(target, expected, (url,))
+            print(f"Verified checkpoint {relative_path}")
+    else:
+        provision()

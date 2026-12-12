@@ -83,3 +83,12 @@ class AnalyzeTest(unittest.TestCase):
         ))
         check_media.assert_called_once_with({"media_type": "image", "frames": ["jpeg"]},
                                             return_frames=True)
+
+    @patch("api.analyze.check_media", return_value=[object(), object()])
+    @patch("api.analyze.predict_frame", side_effect=[None, 0.0, None, None])
+    def test_face_scoring_ignores_frames_without_usable_faces(self, predict, check_media):
+        payload = {"media_type": "video", "frames": ["jpeg", "jpeg"]}
+        self.assertEqual(self.request(payload), (
+            200, {"status": "analyzed", "score": 0.0, "risk_level": "low"},
+        ))
+        self.assertEqual(self.request(payload), (200, {"status": "insufficient_quality"}))

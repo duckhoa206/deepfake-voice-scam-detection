@@ -69,13 +69,17 @@ def fuse_scores(face, voice, context, *, branches=None, reason_codes=(), evidenc
 
 
 def _score_face(request, frames):
-    if not frames:
-        return None, "insufficient_quality"
+    scores = []
     try:
-        scores = [predict_frame(frame) for frame in frames]
+        for frame in frames:
+            score = predict_frame(frame)
+            if score is not None:
+                scores.append(score)
     except Exception as exc:
         request.log_error("Detector unavailable: %s", exc)
         return None, "model_unavailable"
+    if not scores:
+        return None, "insufficient_quality"
     score = (1 - PEAK_SCORE_WEIGHT) * mean(scores) + PEAK_SCORE_WEIGHT * max(scores)
     return score, "ok"
 
