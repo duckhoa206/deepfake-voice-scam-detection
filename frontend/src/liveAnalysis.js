@@ -1,5 +1,5 @@
 const requestTimeoutMs = 15000;
-const deployedAudioTimeoutMs = 60000;
+const deployedAudioTimeoutMs = 35000;
 const risks = new Set(["low", "uncertain", "high"]);
 
 export function waitForNextSample(ms, signal) {
