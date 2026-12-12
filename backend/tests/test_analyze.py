@@ -39,12 +39,24 @@ class AnalyzeTest(unittest.TestCase):
             ({"media_type": "audio", "audio_wav": "YWJj"}, {}, (400, "invalid_media")),
             ({"media_type": "video", "audio_wav": "YWJj"}, {}, (400, "invalid_media")),
             ({"media_type": "audio", "audio_wav": []}, {}, (400, "invalid_media")),
+            ({"media_type": "audio", "audio_wav": "YWJj", "enhance_context": "true"}, {}, (400, "invalid_media")),
             ({}, {"content_type": "text/plain"}, (415, "invalid_media")),
             ({}, {"length": MAX_REQUEST_BYTES + 1}, (413, "payload_too_large")),
         ):
             with self.subTest(payload=payload, kwargs=kwargs):
                 status, result = self.request(payload, **kwargs)
                 self.assertEqual((status, result["status"]), expected)
+
+    @patch("api.analyze.analyze_voice")
+    def test_audio_context_enhancement_is_reported_when_requested(self, analyze_voice):
+        analyze_voice.return_value = VoiceResult(
+            "analyzed", 0.2, 0.9, {"voice": "ok", "context": "ok"},
+            (), (), None, 4, 48000, False, "harmochrono",
+        )
+        status, result = self.request({"media_type": "audio", "audio_wav": "YWJj", "enhance_context": True})
+        self.assertEqual(status, 200)
+        self.assertEqual(result["context_audio"], "harmochrono")
+        analyze_voice.assert_called_once_with(b"abc", source_sample_rate_hz=None, enhance_context=True)
 
     @patch("api.analyze.analyze_voice")
     @patch("api.analyze.check_media")

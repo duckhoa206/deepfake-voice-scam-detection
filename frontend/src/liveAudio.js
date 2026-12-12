@@ -3,6 +3,7 @@ import { waitForNextSample } from "./liveAnalysis";
 
 const segmentMs = 4000;
 const maxRetryMs = 30000;
+const enhanceContext = import.meta.env?.VITE_HARMOCHRONO === "1";
 export const terminalMicResults = new Set(["model_unavailable", "unsupported", "invalid_media", "payload_too_large", "capture_error"]);
 
 function recordSegment(stream, signal) {
@@ -100,7 +101,7 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
 
       let audioWav;
       try {
-        audioWav = await encodeAudioWav(blob);
+        audioWav = await encodeAudioWav(blob, enhanceContext ? 48000 : undefined);
       } catch {
         if (!signal.aborted) onResult({ status: "capture_error" }, number);
         return;
@@ -113,6 +114,7 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
         result = await analyze({
           media_type: "audio",
           audio_wav: audioWav,
+          ...(enhanceContext ? { enhance_context: true } : {}),
           ...(Number.isInteger(sourceRate) && sourceRate > 0 ? { source_sample_rate_hz: sourceRate } : {}),
         }, signal, () => onPhase("sending", number));
       } catch {
