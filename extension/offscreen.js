@@ -3,8 +3,8 @@ import { wavBase64 } from "./vad/wav.mjs";
 import { evaluate, hasScamIntent, production } from "./policy.mjs";
 
 let active;
-const localRequestTimeout = 20000;
-const productionAudioRequestTimeout = 45000;
+const imageRequestTimeout = 20000;
+const audioRequestTimeout = 45000;
 const alertCooldown = 60000;
 
 function send(run, action, fields = {}) {
@@ -22,8 +22,8 @@ async function processQueue(run) {
       delete run.pending[kind];
       run.last = kind;
       const imageEpoch = run.imageEpoch;
-      const requestTimeout = run.api === production && kind === "audio"
-        ? productionAudioRequestTimeout : localRequestTimeout;
+      const requestTimeout = kind === "audio"
+        ? audioRequestTimeout : imageRequestTimeout;
       const segmentTiming = kind === "audio"
         ? { startMs: sample.startMs, endMs: sample.endMs, utterance: sample.utterance }
         : {};
@@ -43,9 +43,9 @@ async function processQueue(run) {
         if (signal.aborted || (kind === "audio" && run.audioEnded)) continue;
         if (kind === "audio") segmentTiming.segment = ++run.audioSequence;
         sentAt = Date.now();
-        void send(run, "analysis", { kind, phase: "sending", sentAt }).catch(console.error);
+        void send(run, "analysis", { kind, phase: "sending", sentAt, segment: segmentTiming.segment }).catch(console.error);
         deadline = AbortSignal.timeout(requestTimeout);
-        const response = await fetch(run.api + "/api/analyze", {
+        const response = await fetch(production + "/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -98,7 +98,7 @@ async function processQueue(run) {
 
 async function start(message) {
   const run = {
-    id: message.id, api: message.api, controller: new AbortController(),
+    id: message.id, controller: new AbortController(),
     pending: {}, scores: {}, alerted: {}, imageEpoch: 0, audioSequence: 0,
     enhanceContext: message.enhanceContext === true,
   };

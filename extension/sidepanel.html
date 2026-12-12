@@ -20,7 +20,7 @@
         <button id="stop" class="stop" hidden>Dừng bảo vệ</button>
         <button id="pick" hidden>Chọn ô người đối diện</button>
       </div>
-      <p id="consent" class="muted" hidden>Xin phép người tham gia trước khi gửi tiếng hoặc hình lên máy chủ.</p>
+      <p id="consent" class="muted" hidden>Xin phép người tham gia trước khi gửi tiếng hoặc hình lên máy chủ trực tuyến.</p>
       <p id="feedback" role="status" hidden></p>
       <p id="image-status" hidden></p>
       <div id="audio" hidden>
@@ -57,11 +57,6 @@
           <label class="option"><input id="use-video" type="checkbox"> Ô video đã chọn</label>
         </fieldset>
         <label class="option"><input id="enhance" type="checkbox"> Lọc nhiễu lời nói</label>
-        <label class="server-label" for="backend">Máy chủ phân tích</label>
-        <select id="backend">
-          <option value="local">Máy này (Local)</option>
-          <option value="production">Vercel</option>
-        </select>
         <div class="actions"><button id="test">Thử thông báo</button></div>
         <p id="settings-feedback" role="status" hidden></p>
       </details>
