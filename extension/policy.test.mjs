@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluate } from "./policy.mjs";
+import { dashboardOrigin, evaluate, local, production } from "./policy.mjs";
 
 const analyzedAudio = {
   status: "analyzed",
@@ -47,4 +47,17 @@ test("Meet can warn on the voice signal when benign context caps overall risk", 
   assert.deepEqual(evaluateAudio({
     scam_intent_score: 0, voice_fake_score: 0.69, voice_signal_score: 0.85,
   }), ["synthetic_voice"]);
+});
+
+
+test("dashboard link follows the active web origin or the selected Meet server", () => {
+  const room = "https://meet.google.com/abc-defg-hij";
+  assert.equal(dashboardOrigin(`${local}/#quan-ly`, false), local);
+  assert.equal(dashboardOrigin(`${production}/#quan-ly`, true), production);
+  assert.equal(dashboardOrigin(room, true), local);
+  assert.equal(dashboardOrigin(room, false), production);
+  assert.equal(dashboardOrigin(room), local);
+  assert.equal(dashboardOrigin("https://example.com/", true), production);
+  assert.equal(dashboardOrigin(`${local}0/#quan-ly`, true), production);
+  assert.equal(dashboardOrigin(undefined), production);
 });

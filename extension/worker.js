@@ -113,6 +113,7 @@ async function dispatch(message, sender) {
     if (message.action === "audioLevel") {
       audio.rms = message.rms;
       audio.lastInput = Date.now();
+      if (message.audible) audio.lastAudible = audio.lastInput;
     } else if (message.action === "audioSample") {
       audio.captured = (audio.captured ?? 0) + 1;
       audio.dropped = (audio.dropped ?? 0) + Number(message.dropped);
@@ -143,10 +144,11 @@ async function dispatch(message, sender) {
           channel.contextAudio = message.contextAudio;
         }
         if (message.segment) {
-          const { segment, sampledAt, sentAt, receivedAt, voiceScore, contextScore } = message;
+          const { segment, sampledAt, sentAt, receivedAt, voiceScore, contextScore, startMs, endMs } = message;
           channel.segments = [{
             segment, sampledAt, processingMs: receivedAt && sentAt ? receivedAt - sentAt : null,
-            phase, voiceScore, contextScore,
+            phase, voiceScore, contextScore, startMs, endMs,
+            context: message.context, scamIntent: message.scamIntent,
           }, ...(channel.segments ?? [])].slice(0, 10);
         }
       }

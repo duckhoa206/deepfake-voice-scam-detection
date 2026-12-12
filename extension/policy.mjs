@@ -37,6 +37,18 @@ export function meetRoom(url) {
   }
 }
 
+export function dashboardOrigin(tabUrl, localApi = defaults.localApi) {
+  if (tabUrl === local || tabUrl?.startsWith(`${local}/`)) return local;
+  return localApi && meetRoom(tabUrl) ? local : production;
+}
+
+export function hasScamIntent(data) {
+  const rules = data.reason_codes ?? [];
+  return data.status === "analyzed" && data.branches?.context === "ok"
+    && data.scam_intent_score >= 0.75
+    && Boolean(data.evidence?.some(item => contextRules.has(item.rule) && rules.includes(item.rule)));
+}
+
 export function evaluate(kind, data, sampledAt, scores) {
   const score = data.status === "analyzed"
     ? kind === "image" ? data.score : data.branches?.voice === "ok" ? (data.voice_signal_score ?? data.voice_fake_score) : null
@@ -44,11 +56,7 @@ export function evaluate(kind, data, sampledAt, scores) {
   scores[kind] = { score, sampledAt };
   const detected = [];
   if (kind === "audio" && data.status === "analyzed") {
-    const rules = data.reason_codes ?? [];
-    if (data.branches?.context === "ok" && data.scam_intent_score >= 0.75
-        && data.evidence?.some(item => contextRules.has(item.rule) && rules.includes(item.rule))) {
-      detected.push("scam_intent");
-    }
+    if (hasScamIntent(data)) detected.push("scam_intent");
     if (score >= voiceAlertThreshold) detected.push("synthetic_voice");
   }
   if (!detected.includes("synthetic_voice") && scores.audio?.score >= 0.7 && scores.image?.score >= 0.7

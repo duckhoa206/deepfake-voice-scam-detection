@@ -1,25 +1,42 @@
 .meet-dashboard {
-  width: min(1080px, calc(100% - 32px));
+  width: min(1600px, calc(100% - clamp(32px, 6vw, 112px)));
   margin: 32px auto 64px;
   position: relative;
 }
 
 .meet-dashboard h1 { margin: 0; }
 .meet-dashboard header { margin-bottom: 24px; }
-.meet-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.meet-panel { background: #20242b; border: 1px solid #4b505b; border-radius: 12px; padding: 20px; color: #fff; }
-.meet-panel h2 { margin-top: 0; }
-.meet-panel fieldset { margin: 0 0 16px; padding: 8px 12px; border: 1px solid #737a87; }
+.meet-feedback:empty { display: none; }
+
+.meet-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, .83fr) minmax(0, 2.25fr) minmax(265px, 1fr);
+  grid-template-areas: "settings call history";
+  align-items: start;
+  gap: clamp(12px, 1.3vw, 22px);
+}
+
+.meet-settings { grid-area: settings; }
+.meet-call { grid-area: call; }
+.meet-history { grid-area: history; }
+
+.meet-panel {
+  min-width: 0;
+  padding: clamp(14px, 1.2vw, 22px);
+  background: #20242b;
+  border: 1px solid #4b505b;
+  border-radius: 12px;
+  color: #fff;
+}
+
+.meet-panel h2 { margin: 0 0 8px; }
+.meet-panel h3 { margin: 16px 0 8px; font-size: var(--text-body); }
+.meet-panel fieldset { min-width: 0; margin: 0 0 8px; padding: 4px 10px; border: 1px solid #737a87; }
 .meet-panel label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
-.meet-panel button { min-height: 44px; padding: 8px 12px; border-radius: 6px; border: 1px solid #f4c691; color: #f4c691; background: transparent; font: inherit; }
+.meet-panel button { min-height: 44px; padding: 6px 10px; border-radius: 6px; border: 1px solid #f4c691; color: #f4c691; background: transparent; font: inherit; }
 .meet-panel button:disabled { opacity: .55; }
 .meet-panel :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .meet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.meet-panel li { margin-bottom: 12px; }
-.meet-panel li p { margin: 4px 0; }
-@media (max-width: 700px) {
-  .meet-grid { grid-template-columns: 1fr; }
-}
 
 .meet-panel select {
   min-height: 44px;
@@ -32,18 +49,78 @@
   font: inherit;
 }
 
-.meet-feedback:empty { display: none; }
-.meet-grid { align-items: start; }
-.meet-muted, .meet-events time, .meet-events small { color: #bac2cf; }
+.meet-muted, .meet-events time, .meet-events small, .meet-sources dd, .meet-segment time, .meet-segment-range { color: #bac2cf; }
 .meet-warning { color: #ffd39d; }
-.meet-history { grid-column: 1 / -1; }
-.meet-history-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
-.meet-history-heading h2 { margin: 0; }
-.meet-channels, .meet-events { list-style: none; padding: 0; margin-bottom: 0; }
-.meet-channels li, .meet-events li { border-top: 1px solid #4b505b; margin: 0; padding: 10px 0; }
-.meet-channels li > span { margin-left: 10px; color: #dde1e7; }
+.meet-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.meet-panel-heading h2 { margin: 0; }
+
+.meet-server {
+  flex-shrink: 0;
+  border: 1px solid #67604f;
+  border-radius: 6px;
+  padding: 2px 8px;
+  color: #ffd39d;
+}
+
+.meet-sources { margin: 12px 0 0; }
+.meet-sources > div {
+  display: grid;
+  grid-template-columns: minmax(80px, auto) 1fr;
+  justify-items: start;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid #4b505b;
+}
+.meet-sources dt, .meet-segment-details dt { font-weight: 600; }
+.meet-sources dd, .meet-segment-details dd { margin: 0; }
+
+.meet-empty { margin: 10px 0 0; padding: 12px; border: 1px solid #4b505b; border-radius: 6px; color: #bac2cf; }
+.meet-segments, .meet-events { list-style: none; padding: 0; margin: 0; }
+.meet-segments { max-height: 20rem; overflow-y: auto; scrollbar-gutter: stable; }
+.meet-segments li + li, .meet-events li { border-top: 1px solid #4b505b; }
+.meet-segment {
+  display: grid;
+  grid-template-columns: minmax(80px, auto) 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 44px;
+  padding: 6px 6px 6px 4px;
+  cursor: pointer;
+}
+.meet-audio-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; margin: 10px 0; }
+.meet-audio-input meter { width: 64px; align-self: center; accent-color: #ffd39d; }
+.meet-audio-input small { grid-column: 1 / -1; color: #bac2cf; }
+.meet-segment-alert { color: #ffb5ab; font-weight: 600; }
+.meet-segment strong::before { content: "+ "; color: #ffd39d; }
+.meet-segments details[open] .meet-segment strong::before { content: "− "; }
+.meet-segment time, .meet-segment-range, .meet-segment-details dd { font-variant-numeric: tabular-nums; }
+.meet-segments summary:focus-visible { outline-offset: -2px; }
+.meet-segment-details { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 10px 12px; margin: 0 0 6px; background: #181d24; border-radius: 6px; }
+
+.meet-diagnostics { margin-top: 8px; }
 .meet-diagnostics summary { cursor: pointer; width: fit-content; min-height: 44px; align-content: center; color: #f4c691; }
-.meet-history .meet-actions { margin: 0; }
+.meet-diagnostics p { margin: 4px 0; }
+.meet-history-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+.meet-history-heading h2, .meet-history .meet-actions { margin: 0; }
 .meet-history .meet-actions button { width: auto; margin: 0; }
-.meet-events time { display: inline-block; }
+.meet-events li { padding: 10px 0; }
+.meet-events li p { margin: 4px 0; }
 .meet-events strong { display: block; }
+
+@media (max-width: 1100px) {
+  .meet-grid {
+    grid-template-columns: minmax(230px, 1fr) minmax(0, 2fr);
+    grid-template-areas: "settings call" "history call";
+  }
+}
+
+@media (max-width: 700px) {
+  .meet-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "settings" "call" "history"; }
+  .meet-dashboard { margin-top: 24px; }
+}
+
+@media (max-width: 390px) {
+  .meet-segment { grid-template-columns: minmax(0, 1fr) auto; }
+  .meet-segment time, .meet-segment-range { grid-column: 2; grid-row: 1; }
+  .meet-segment span:not(.meet-segment-range) { grid-column: 1 / -1; }
+}

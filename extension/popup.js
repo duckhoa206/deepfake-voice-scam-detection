@@ -1,11 +1,19 @@
-import { local, meetRoom } from "./policy.mjs";
+import { dashboardOrigin, local, meetRoom } from "./policy.mjs";
 
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 const status = document.querySelector("#status");
 const start = document.querySelector("#start");
 const pick = document.querySelector("#pick");
-const localLink = new URL("/#quan-ly", local);
-document.querySelector("#local").href = localLink.href;
+const dashboard = document.querySelector("#dashboard");
+const { settings } = await chrome.storage.local.get("settings");
+
+function renderDashboard(localApi) {
+  const origin = dashboardOrigin(tab.url, localApi);
+  dashboard.href = new URL("/#quan-ly", origin).href;
+  dashboard.textContent = origin === local ? "Quản lý trên web local" : "Quản lý trên Vercel";
+}
+
+renderDashboard(settings?.localApi);
 
 async function send(action) {
   const result = await chrome.runtime.sendMessage({ target: "worker", action, tabId: tab.id, url: tab.url });
@@ -29,6 +37,7 @@ function renderAudio(channel) {
 async function refresh() {
   const { session } = await send("status");
   const thisCall = session?.tabId === tab.id;
+  renderDashboard(thisCall ? session.localApi : settings?.localApi);
   renderAudio(thisCall ? session.channels?.audio : null);
   start.hidden = !thisCall && (!meetRoom(tab.url) || Boolean(session));
   start.textContent = thisCall ? "Dừng bảo vệ" : "Bảo vệ cuộc gọi này";

@@ -1,6 +1,12 @@
+const initialSeconds = 2.5;
+const windowSeconds = 6;
+const hopSeconds = 1.5;
+const signalRms = 0.003;
+
 class MeetAudio extends AudioWorkletProcessor {
-  window = new Float32Array(sampleRate * 4);
+  window = new Float32Array(sampleRate * windowSeconds);
   offset = 0;
+  frames = 0;
   buffered = 0;
   sinceSample = 0;
   measured = 0;
@@ -18,11 +24,12 @@ class MeetAudio extends AudioWorkletProcessor {
       this.offset = (this.offset + 1) % this.window.length;
       this.buffered = Math.min(this.buffered + 1, this.window.length);
       this.sinceSample += 1;
+      this.frames += 1;
       this.energy += mono * mono;
       if (++this.measured >= sampleRate / 4) {
         const rms = Math.sqrt(this.energy / this.measured);
-        this.port.postMessage({ rms });
-        if (!this.hasSignal && rms >= 0.003) {
+        this.port.postMessage({ rms, audible: rms >= signalRms });
+        if (!this.hasSignal && rms >= signalRms) {
           // Keep the first audible block and leave preceding tab silence out of the window.
           const first = (this.offset - this.measured + this.window.length) % this.window.length;
           const firstBlock = new Float32Array(this.measured);
@@ -37,7 +44,7 @@ class MeetAudio extends AudioWorkletProcessor {
         }
         this.energy = this.measured = 0;
       }
-      if (this.hasSignal && this.buffered >= sampleRate * 2.5 && this.sinceSample >= sampleRate * 1.5) {
+      if (this.hasSignal && this.buffered >= sampleRate * initialSeconds && this.sinceSample >= sampleRate * hopSeconds) {
         const samples = new Float32Array(this.buffered);
         if (this.buffered === this.window.length) {
           samples.set(this.window.subarray(this.offset));
@@ -45,7 +52,7 @@ class MeetAudio extends AudioWorkletProcessor {
         } else {
           samples.set(this.window.subarray(0, this.buffered));
         }
-        this.port.postMessage({ samples }, [samples.buffer]);
+        this.port.postMessage({ samples, endMs: this.frames * 1000 / sampleRate }, [samples.buffer]);
         this.sinceSample = 0;
       }
     }
