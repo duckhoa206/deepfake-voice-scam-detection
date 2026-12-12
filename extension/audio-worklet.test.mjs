@@ -16,15 +16,19 @@ test("Meet capture emits an early sample and preserves chronological rolling win
   });
   const processor = new Processor();
   processor.process([[new Float32Array(4250)]]);
-  const track = Float32Array.from({ length: 5500 }, (_, index) => (index + 1) / 6000);
-  const emitted = () => messages.filter(message => message.samples).map(message => message.samples);
+  assert.equal(messages.some(({ audible }) => audible), false);
+  const track = Float32Array.from({ length: 7000 }, (_, index) => (index + 100) / 8000);
+  const emitted = () => messages.filter(message => message.samples);
 
   processor.process([[track.subarray(0, 2499)]]);
   assert.equal(emitted().length, 0);
   processor.process([[track.subarray(2499, 2500)]]);
-  assert.deepEqual(Array.from(emitted()[0]), Array.from(track.subarray(0, 2500)));
+  assert.deepEqual(Array.from(emitted()[0].samples), Array.from(track.subarray(0, 2500)));
+  assert.equal(emitted()[0].endMs, 6750);
   processor.process([[track.subarray(2500)]]);
-  assert.equal(emitted().length, 3);
-  assert.deepEqual(Array.from(emitted()[1]), Array.from(track.subarray(0, 4000)));
-  assert.deepEqual(Array.from(emitted()[2]), Array.from(track.subarray(1500)));
+  assert.equal(emitted().length, 4);
+  assert.deepEqual(Array.from(emitted()[1].samples), Array.from(track.subarray(0, 4000)));
+  assert.deepEqual(Array.from(emitted()[2].samples), Array.from(track.subarray(0, 5500)));
+  assert.deepEqual(Array.from(emitted()[3].samples), Array.from(track.subarray(1000)));
+  assert.equal(emitted()[3].endMs, 11250);
 });

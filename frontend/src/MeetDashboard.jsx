@@ -10,6 +10,15 @@ const explanations = {
 };
 const date = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" });
 
+const segmentTime = new Intl.DateTimeFormat("vi-VN", { timeStyle: "medium" });
+const segmentPhases = {
+  analyzed: "Đã phân tích",
+  insufficient_quality: "Tiếng chưa rõ",
+  model_unavailable: "Mô hình chưa sẵn sàng",
+  busy: "Máy chủ bận",
+  error: "Lỗi phân tích",
+};
+
 const phases = {
   off: "Đã tắt",
   ended: "Luồng thu đã ngắt. Bật lại bảo vệ để thu tiếp",
@@ -29,6 +38,18 @@ const branchLabels = {
   model_unavailable: "Mô hình chưa sẵn sàng",
 };
 
+function segmentResult(entry) {
+  if (entry.context === "model_unavailable") return "Mô hình lời nói chưa sẵn sàng";
+  if (entry.context === "insufficient_quality") return "Chưa đủ tiếng nói";
+  if (entry.context === "ok") return entry.scamIntent ? "Có dấu hiệu lừa đảo" : "Chưa thấy dấu hiệu";
+  return entry.phase === "analyzed" ? "Chưa có kết quả lời nói" : segmentPhases[entry.phase];
+}
+
+function elapsed(ms) {
+  const seconds = Math.floor(ms / 1000);
+  return [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, "0")).join(":");
+}
+
 const extensionKey = "ai-scam-extension";
 
 function extensionId() {
@@ -39,6 +60,91 @@ function extensionId() {
     sessionStorage.getItem(extensionKey),
   ];
   return candidates.find(value => /^[a-p]{32}$/.test(value ?? ""));
+}
+
+function MeetCall({ call }) {
+  const audio = call?.channels.audio;
+  const image = call?.channels.image;
+  const segments = audio?.segments ?? [];
+  const rms = Date.now() - (audio?.lastInput ?? 0) < 3000 ? audio.rms : 0;
+  const audioStatus = audio?.phase === "analyzed"
+    ? "Đã nhận kết quả từ máy chủ"
+    : phases[audio?.phase];
+
+  return (
+    <section className="meet-panel meet-call" aria-labelledby="meet-call-title">
+      <div className="meet-panel-heading">
+        <h2 id="meet-call-title">Cuộc gọi</h2>
+        {call && <span className="meet-server">{call.localApi ? "Local" : "Vercel"}</span>}
+      </div>
+      {call ? (
+        <>
+          <dl className="meet-sources">
+            <div><dt>Âm thanh</dt><dd>{audioStatus}{audio.phase === "error" && audio.httpStatus ? ` (HTTP ${audio.httpStatus})` : ""}</dd></div>
+            <div><dt>Hình ảnh</dt><dd>{phases[image.phase]}</dd></div>
+          </dl>
+          {audio.phase !== "off" && (
+            <>
+              <div className="meet-audio-input">
+                <span>Tiếng từ người bên kia · Tab Meet</span>
+                {audio.phase !== "ended" && (
+                  <meter min={0} max={0.05} value={Math.min(rms ?? 0, 0.05)} aria-label="Mức âm thanh tab Meet" />
+                )}
+                <small>{audio.lastAudible
+                  ? `Có tiếng gần nhất lúc ${segmentTime.format(audio.lastAudible)}`
+                  : "Chưa nhận được tiếng từ tab Meet"}</small>
+              </div>
+              <h3>Đoạn âm thanh</h3>
+              {segments.length > 0 ? (
+                <ol className="meet-segments" aria-label="Kết quả từng đoạn âm thanh, mới nhất trước">
+                  {segments.map(entry => (
+                    <li key={entry.segment}>
+                      <details>
+                        <summary className="meet-segment">
+                          <strong>Đoạn {entry.segment}</strong>
+                          <span className={entry.scamIntent ? "meet-segment-alert" : undefined}>{segmentResult(entry)}</span>
+                          {Number.isFinite(entry.startMs) && Number.isFinite(entry.endMs) ? (
+                            <span className="meet-segment-range" aria-label="Khoảng thời gian từ lúc bật thu">
+                              {elapsed(entry.startMs)}–{elapsed(entry.endMs)}
+                            </span>
+                          ) : Number.isFinite(entry.sampledAt) && (
+                            <time dateTime={new Date(entry.sampledAt).toISOString()}>{segmentTime.format(entry.sampledAt)}</time>
+                          )}
+                        </summary>
+                        <dl className="meet-segment-details">
+                          <div><dt>Điểm giọng giả</dt><dd>{Number.isFinite(entry.voiceScore) ? entry.voiceScore.toFixed(2) : "Chưa có"}</dd></div>
+                          <div><dt>Điểm nội dung</dt><dd>{Number.isFinite(entry.contextScore) ? entry.contextScore.toFixed(2) : "Chưa có"}</dd></div>
+                          {Number.isFinite(entry.processingMs) && <div><dt>Phản hồi</dt><dd>{entry.processingMs} ms</dd></div>}
+                        </dl>
+                      </details>
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="meet-empty">Chưa có kết quả đoạn âm thanh.</p>}
+              {(audio.context === "model_unavailable" || audio.voice === "model_unavailable") && (
+                <p className="meet-warning">
+                  {audio.context === "model_unavailable" ? "Chưa sẵn sàng phân tích lời nói." : "Chưa sẵn sàng phát hiện giọng giả."}
+                </p>
+              )}
+              <details className="meet-diagnostics">
+                <summary>Chi tiết âm thanh</summary>
+                {audio.captured == null && audio.analyzed > 0 ? (
+                  <p>Tải lại tiện ích và bắt đầu phiên mới để xem số liệu.</p>
+                ) : (
+                  <p>Thu {audio.captured ?? 0} · Gửi {audio.sent ?? 0} · Phản hồi {audio.received ?? 0} · Bỏ qua {audio.dropped ?? 0}</p>
+                )}
+                <p>Nội dung · {branchLabels[audio.context] ?? "Chưa có kết quả"}</p>
+                <p>Giọng giả · {branchLabels[audio.voice] ?? "Chưa có kết quả"}</p>
+                {audio.enhanceContext && <p>Lọc nhiễu · {{
+                  harmochrono: "Đã lọc cho nhánh lời nói", original: "Máy chủ dùng tiếng gốc",
+                }[audio.contextAudio] ?? "Chưa có phản hồi"}</p>}
+              </details>
+            </>
+          )}
+        </>
+      ) : <p className="meet-empty">Mở tiện ích trong cuộc gọi Meet để bật bảo vệ.</p>}
+    </section>
+  );
 }
 
 export default function MeetDashboard() {
@@ -146,7 +252,7 @@ export default function MeetDashboard() {
       </header>
       {settings ? (
         <div className="meet-grid">
-          <section className="meet-panel">
+          <section className="meet-panel meet-settings">
             <h2>Cài đặt</h2>
             {call && <p className="meet-muted">Áp dụng từ phiên tiếp theo.</p>}
             <fieldset disabled={busy}>
@@ -179,60 +285,7 @@ export default function MeetDashboard() {
               </select>
             </label>
           </section>
-          <section className="meet-panel">
-            <h2>Cuộc gọi</h2>
-            {call ? (
-              <>
-                <p className="meet-muted">Đang bảo vệ · {call.localApi ? "Local" : "Vercel"}</p>
-                <ul className="meet-channels">
-                  {[["audio", "Âm thanh"], ["image", "Hình ảnh"]].map(([kind, label]) => {
-                    const channel = call.channels[kind];
-                    const showError = channel.phase === "error" && channel.httpStatus;
-                    return (
-                      <li key={kind}>
-                        <strong>{label}</strong>
-                        <span>
-                          {channel.phase === "analyzed" ? `Đã phân tích ${channel.analyzed} mẫu` : phases[channel.phase]}
-                          {showError ? ` (HTTP ${channel.httpStatus})` : ""}
-                        </span>
-                        {kind === "audio" && channel.context === "model_unavailable" &&
-                          <p className="meet-warning">Chưa sẵn sàng phân tích lời nói.</p>}
-                        {kind === "audio" && channel.voice === "model_unavailable" &&
-                          <p className="meet-warning">Chưa sẵn sàng phát hiện giọng giả.</p>}
-                        {kind === "audio" && channel.phase !== "off" && (
-                          <details className="meet-diagnostics">
-                            <summary>Chi tiết âm thanh</summary>
-                            {channel.captured == null && channel.analyzed > 0 ? (
-                              <p>Tải lại tiện ích trong Chrome và bắt đầu phiên mới để xem số liệu thu tiếng.</p>
-                            ) : (
-                              <p>Thu {channel.captured ?? 0} · Gửi {channel.sent ?? 0} · Phản hồi {channel.received ?? 0} · Bỏ qua {channel.dropped ?? 0}</p>
-                            )}
-                            <p>Nội dung · {branchLabels[channel.context] ?? "Chưa có kết quả"}</p>
-                            <p>Giọng giả · {branchLabels[channel.voice] ?? "Chưa có kết quả"}</p>
-                            {channel.enhanceContext && <p>Lọc nhiễu · {{
-                              harmochrono: "Đã lọc cho nhánh lời nói", original: "Máy chủ dùng tiếng gốc",
-                            }[channel.contextAudio] ?? "Chưa có phản hồi"}</p>}
-                            {channel.segments?.length > 0 && (
-                              <ol className="meet-events" aria-label="Kết quả từng đoạn âm thanh">
-                                {channel.segments.map(entry => (
-                                  <li key={entry.segment}>
-                                    <strong>Đoạn {entry.segment} · {phases[entry.phase]}</strong>
-                                    {Number.isFinite(entry.voiceScore) && <p>Điểm giọng giả {entry.voiceScore.toFixed(2)}</p>}
-                                    {Number.isFinite(entry.contextScore) && <p>Điểm nội dung {entry.contextScore.toFixed(2)}</p>}
-                                    {Number.isFinite(entry.processingMs) && <small>Phản hồi {entry.processingMs} ms</small>}
-                                  </li>
-                                ))}
-                              </ol>
-                            )}
-                          </details>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            ) : <p className="meet-muted">Chưa bật bảo vệ.</p>}
-          </section>
+          <MeetCall call={call} />
           <section className="meet-panel meet-history">
             <div className="meet-history-heading">
               <h2>Lịch sử cảnh báo</h2>

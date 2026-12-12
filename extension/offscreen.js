@@ -1,4 +1,4 @@
-import { evaluate } from "./policy.mjs";
+import { evaluate, hasScamIntent } from "./policy.mjs";
 
 let active;
 const sampleLifetime = 20000;
@@ -53,6 +53,7 @@ async function processQueue(run) {
       delete run.pending[kind];
       run.last = kind;
       const imageEpoch = run.imageEpoch;
+      const segmentTiming = kind === "audio" ? { segment: sample.segment, startMs: sample.startMs, endMs: sample.endMs } : {};
       let httpStatus;
       let sentAt;
       try {
@@ -83,7 +84,8 @@ async function processQueue(run) {
           : response.ok && ["analyzed", "insufficient_quality"].includes(result.status) ? result.status : "error";
         await send(run, "analysis", {
           kind, phase, httpStatus, voice: result.branches?.voice, context: result.branches?.context,
-          sampledAt: sample.sampledAt, sentAt, receivedAt, segment: sample.segment,
+          sampledAt: sample.sampledAt, sentAt, receivedAt, ...segmentTiming,
+          scamIntent: hasScamIntent(result),
           contextAudio: result.context_audio, voiceScore: result.voice_signal_score ?? result.voice_fake_score, contextScore: result.scam_intent_score,
         });
         if (phase !== "analyzed") {
@@ -104,7 +106,7 @@ async function processQueue(run) {
       } catch {
         if (!signal.aborted && !(kind === "audio" && run.audioEnded) && (kind !== "image" || imageEpoch === run.imageEpoch)) {
           delete run.scores[kind];
-          await send(run, "analysis", { kind, phase: "error", httpStatus, segment: sample.segment, sampledAt: sample.sampledAt, sentAt, receivedAt: httpStatus ? Date.now() : undefined }).catch(() => {});
+          await send(run, "analysis", { kind, phase: "error", httpStatus, ...segmentTiming, sampledAt: sample.sampledAt, sentAt, receivedAt: httpStatus ? Date.now() : undefined }).catch(() => {});
         }
       }
     }
@@ -142,12 +144,16 @@ async function start(message) {
   run.worklet.port.onmessage = ({ data }) => {
     if (run.controller.signal.aborted || run.audioEnded) return;
     if (!data.samples) {
-      void send(run, "audioLevel", { rms: track.muted ? 0 : data.rms }).catch(console.error);
+      void send(run, "audioLevel", { rms: track.muted ? 0 : data.rms, audible: !track.muted && data.audible }).catch(console.error);
       return;
     }
     const sampledAt = Date.now();
     void send(run, "audioSample", { dropped: Boolean(run.pending.audio) }).catch(console.error);
-    run.pending.audio = { samples: data.samples, sampledAt, segment: ++run.audioSequence };
+    run.pending.audio = {
+      samples: data.samples, sampledAt, segment: ++run.audioSequence,
+      startMs: data.endMs - data.samples.length * 1000 / run.context.sampleRate,
+      endMs: data.endMs,
+    };
     void processQueue(run);
   };
   const silentOutput = run.context.createGain();
