@@ -1,13 +1,19 @@
 # AI-Scam | Hackathon UTE
 
-AI-Scam là dự án web thuộc nhánh Anti-Scam của [đề thi Hackathon UTE 2026](docs/%C4%91%E1%BB%81%20thi.pdf). Luồng MVP dành cho người nhận ảnh hoặc video nghi giả mạo người thân để yêu cầu chuyển tiền. Người dùng chọn tệp, xem mức độ nghi vấn hoặc thông báo chưa đủ chất lượng, rồi gọi lại theo số quen thuộc để xác minh.
+AI-Scam là dự án web thuộc nhánh Anti-Scam của [đề thi Hackathon UTE 2026](docs/%C4%91%E1%BB%81%20thi.pdf). Nhóm đang tìm chủ đề cụ thể. Bản thử nghiệm hiện có luồng kiểm tra ảnh hoặc video nghi giả mạo người thân để yêu cầu chuyển tiền.
 
-Giao diện và API đã có luồng chọn tệp và kiểm tra chất lượng đầu vào. Với tệp vượt qua bước kiểm tra, API trả `model_unavailable` trong lúc nhóm thử và chọn mô hình. Phạm vi MVP chỉ phân tích phần hình ảnh của tệp có sẵn.
+Giao diện và API đã có luồng chọn tệp và kiểm tra chất lượng đầu vào. Với tệp vượt qua bước kiểm tra, API trả `model_unavailable` trong lúc nhóm thử và chọn mô hình.
 
-| Phần | Thư mục | Công nghệ |
-| --- | --- | --- |
-| Frontend | [`frontend/`](frontend/README.md) | React + Vite |
-| Backend | [`backend/`](backend/README.md) | Python + Pillow |
+## Phân công nhóm
+
+| Thành viên | Phụ trách | Thư mục | Phạm vi |
+| --- | --- | --- | --- |
+| **Khoa** | Frontend | [`frontend/`](frontend/README.md) | Thiết kế và triển khai giao diện web bằng React + Vite, kết nối giao diện với API. |
+| **Quân** | Backend | [`backend/`](backend/README.md) | Xây dựng API Python và tích hợp mô hình vào hệ thống. |
+| **Hoàng** | Dataset | [`data/`](data/README.md) | Tìm nguồn, chuẩn bị và kiểm tra dữ liệu cho mô hình. |
+| **Thạch** | Model và AI cốt lõi | [`models/`](models/README.md) | Lựa chọn, thử nghiệm và đánh giá mô hình AI. |
+
+[Thư mục `docs/`](docs/README.md) lưu tài liệu dùng chung. [Hợp đồng API hiện tại](backend/api/README.md) ghi định dạng dữ liệu giữa frontend và backend của bản thử nghiệm.
 
 ## Chạy trên máy
 

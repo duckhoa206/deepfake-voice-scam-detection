@@ -2,6 +2,7 @@
 
 - Frontend React + Vite nằm trong `frontend/`. Backend Python nằm trong `backend/`.
 - Dùng lệnh trong [README.md](README.md) để chạy và kiểm tra dự án.
+- Xem [bảng phân công](README.md#phân-công-nhóm) để biết người phụ trách frontend, backend, dataset và mô hình.
 
 ## Phân vai khi đề yêu cầu xây dựng và deploy một sản phẩm
 

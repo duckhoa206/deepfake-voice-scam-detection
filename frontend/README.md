@@ -1,5 +1,7 @@
 # Frontend
 
+**Phụ trách** Khoa. Trao đổi với Quân về hợp đồng API và luồng kiểm tra đầu cuối. [Bảng phân công](../README.md#phân-công-nhóm) · [Hợp đồng API](../backend/api/README.md)
+
 Giao diện dùng React và Vite. Mã giao diện nằm trong [`src/`](src/README.md).
 
 Từ thư mục `frontend/`, chạy các lệnh sau.
