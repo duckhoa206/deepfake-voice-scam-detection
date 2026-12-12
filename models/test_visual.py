@@ -92,6 +92,17 @@ class VisualDetectorTests(unittest.TestCase):
             with self.assertRaises(ModelUnavailableError):
                 VisualDetector(checkpoint)
 
+    def test_non_object_processor_config_has_explicit_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory)
+            for name in ("config.json", "model.safetensors"):
+                copyfile(self.checkpoint / name, checkpoint / name)
+            for content in ("[]", "null"):
+                with self.subTest(content=content):
+                    (checkpoint / "preprocessor_config.json").write_text(content, encoding="utf-8")
+                    with self.assertRaises(ModelUnavailableError):
+                        VisualDetector(checkpoint)
+
     def test_corrupt_cascade_has_explicit_error(self):
         with tempfile.TemporaryDirectory() as directory:
             cascade = Path(directory) / "haarcascade_frontalface_default.xml"

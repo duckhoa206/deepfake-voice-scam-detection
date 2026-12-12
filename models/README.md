@@ -24,15 +24,12 @@ Khởi tạo một lần cho mỗi worker. `full_frame` chấm toàn bộ frame,
 ```python
 from PIL import Image
 
-from models.visual import FaceCropError, VisualDetector
+from models.visual import VisualDetector
 
 checkpoint = "models/checkpoints/dima806/deepfake_vs_real_image_detection/29e4cf9efc543845610045f6ba7e88e5cf9d9301"
-detector = VisualDetector(checkpoint, mode="face_crop")
-with Image.open("frame.jpg") as frame:
-    try:
-        print(detector.predict(frame))
-    except FaceCropError as error:
-        print(error.reason)
+detector = VisualDetector(checkpoint, mode="full_frame")
+with Image.open("data/benchmark-fake.jpg") as frame:
+    print(detector.predict(frame))
 ```
 
 `predict(pil_image)` trả điểm softmax lớp `Fake` trong `[0, 1]`. Trong chế độ crop, `FaceCropError.reason` là `no_face` hoặc `multiple_faces`. `ModelUnavailableError` khi khởi tạo báo lỗi checkpoint, runtime hoặc bộ dò mặt. Khi tích hợp, Backend có thể ánh xạ hai lỗi này lần lượt sang `insufficient_quality` và `model_unavailable`. Ngưỡng cảnh báo và chính sách chọn chế độ cần kết quả trên các clip có nhãn. [Hợp đồng Backend hiện tại](../backend/api/README.md) · [Giao thức đánh giá](../PLAN.md#3-quy-tắc-so-sánh-và-tính-kết-quả)
@@ -40,7 +37,7 @@ with Image.open("frame.jpg") as frame:
 Chạy test adapter bằng ảnh và checkpoint nhỏ được tạo trong test.
 
 ```powershell
-.\models\.venv\Scripts\python.exe -B -m unittest models.test_visual models.test_visual_temporal -v
+.\models\.venv\Scripts\python.exe -B -m unittest discover -s models -p 'test_*.py' -v
 ```
 
 ## Tổng hợp điểm video theo thời gian
@@ -56,3 +53,20 @@ decision = window.update(timestamp_ms=500, fake_score=0.91)
 ```
 
 `decision.high=None` biểu thị cửa sổ thiếu bằng chứng. `high_transition` chỉ bật khi cửa sổ lần đầu đủ bằng chứng và đạt ngưỡng, hoặc khi chuyển từ mức dưới ngưỡng trở lại mức cao. Cửa sổ thiếu bằng chứng không đặt lại trạng thái cảnh báo gần nhất. Với dữ liệu mới, hiệu chỉnh ngưỡng riêng trên `dev` rồi khóa ngưỡng trước khi đánh giá `test`.
+
+## Chọn ngưỡng trên tập dev
+
+Cần hai CSV đã chấm điểm từ manifest của Hoàng để chạy hai lệnh dưới đây. Mỗi dòng có các cột `split,source_id,clip_id,timestamp_ms,fake_score,fake_start_ms,fake_end_ms,person_id`. Dùng cùng `source_id` cho clip gốc và các biến thể, cùng `person_id` cho các clip của một người. Mỗi clip giả có một đoạn giả hình theo khoảng `[fake_start_ms, fake_end_ms)`. Để trống hai mốc ở clip thật và để trống `fake_score` nếu frame thiếu bằng chứng. Timestamp theo thời gian video và tăng dần trong mỗi clip.
+
+```powershell
+.\models\.venv\Scripts\python.exe -B -m models.visual_calibration calibrate dev_scores.csv threshold.lock.json --profile dima806-full-frame-1fps
+.\models\.venv\Scripts\python.exe -B -m models.visual_calibration evaluate test_scores.csv threshold.lock.json --profile dima806-full-frame-1fps
+```
+
+Ghi revision model, chế độ tiền xử lý và FPS thực đo khi xuất điểm. `--profile` là mã cấu hình do người chạy đối chiếu với bản ghi đó. Lệnh `calibrate` chọn ngưỡng có tỷ lệ báo cao tối đa 10% trên các clip thật có quyết định cửa sổ và ưu tiên cảnh báo mới xuất hiện trên mẫu có điểm trong đoạn giả. Lệnh `evaluate` dùng ngưỡng đã ghi và từ chối trùng người, nguồn hoặc clip giữa hai tập. Báo độ phủ từng lớp, giữ mọi đoạn giả trong mẫu số và trả `null` nếu một tỷ lệ thiếu mẫu hợp lệ để tính. Phép thử offline dùng thời điểm lấy mẫu. Đo độ trễ trên web cần nhật ký lúc cảnh báo thực sự hiển thị. [Quy tắc đo demo](../PLAN.md#3-quy-tắc-so-sánh-và-tính-kết-quả)
+
+Thêm `--unit frame` khi kế hoạch yêu cầu giới hạn báo nhầm theo **khung thật có điểm**. Chế độ này dùng điểm từng frame, lấy mẫu âm từ clip gốc và mẫu dương chỉ trong khoảng giả hình. Báo cáo vẫn giữ kết quả cảnh báo theo clip để kiểm tra tác động của cửa sổ 3 giây.
+
+## Kết quả kiểm tra trước bàn giao
+
+Benchmark offline ngày 12/12/2026 chạy trên CPU với Torch 2.8.0+cpu, 4 luồng, 3 lượt làm ấm và 15 lượt đo cho mỗi ảnh. Trung bình **92,60 ms/khung**. Ảnh benchmark thật có điểm Fake **0,8471**, ảnh giả **0,9950**. Cả hai đều vượt ngưỡng đối chứng 0,70. Số đo này xác nhận tốc độ suy luận trên hai ảnh và ghi nhận một ca báo nhầm. Webcam 60 giây, độ trễ hiển thị trên web và ca thay mặt 3 giây cần đo riêng.

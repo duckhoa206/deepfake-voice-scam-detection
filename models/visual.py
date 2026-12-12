@@ -70,7 +70,7 @@ class VisualDetector:
                 raise ValueError(f"Expected Real and Fake classifier labels, got {labels}")
             self._fake_index = next(index for index, label in labels.items() if label == "fake")
             self._model = model.to(self._device).eval()
-        except (ImportError, OSError, RuntimeError, TypeError, ValueError, SafetensorError) as error:
+        except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError, SafetensorError) as error:
             raise ModelUnavailableError(f"Cannot load visual model from {checkpoint}") from error
 
         self._torch = torch
