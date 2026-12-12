@@ -1,8 +1,9 @@
 import { encodeAudioWav } from "./audio.js";
 import { waitForNextSample } from "./liveAnalysis.js";
 
-const segmentMs = 5000;
+const segmentMs = 4000;
 const maxRetryMs = 30000;
+const enhanceContext = import.meta.env?.VITE_HARMOCHRONO === "1";
 export const terminalMicResults = new Set(["model_unavailable", "unsupported", "invalid_media", "payload_too_large", "capture_error"]);
 
 export function openMicrophoneMeter(signal) {
@@ -28,6 +29,7 @@ export function openMicrophoneMeter(signal) {
 }
 
 function recordSegment(stream, signal) {
+  signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     // The browser chooses a container and codec it can record.
@@ -82,41 +84,80 @@ function recordSegment(stream, signal) {
 
 export async function monitorMicrophone(stream, signal, { analyze, onPhase, onResult }) {
   const sourceRate = stream.getAudioTracks()[0]?.getSettings?.().sampleRate;
-  let segmentNumber = 0;
-  let retryMs = segmentMs;
-  while (!signal.aborted) {
-    segmentNumber += 1;
-    onPhase("recording", segmentNumber);
-    let audioWav;
-    try {
-      const segment = await recordSegment(stream, signal);
-      if (signal.aborted) return;
-      audioWav = await encodeAudioWav(segment);
-    } catch {
-      if (!signal.aborted) onResult({ status: "capture_error" }, segmentNumber);
-      return;
-    }
-    if (signal.aborted) return;
+  const capture = new AbortController();
+  const stopCapture = () => capture.abort();
+  signal.addEventListener("abort", stopCapture, { once: true });
+  if (signal.aborted) stopCapture();
 
-    let result;
-    try {
-      onPhase("queued", segmentNumber);
-      result = await analyze({
-        media_type: "audio",
-        audio_wav: audioWav,
-        ...(Number.isInteger(sourceRate) && sourceRate > 0 ? { source_sample_rate_hz: sourceRate } : {}),
-      }, signal, () => onPhase("sending", segmentNumber));
-    } catch {
-      if (signal.aborted) return;
-      onResult({ status: "network_error" }, segmentNumber);
-      await waitForNextSample(retryMs, signal);
-      retryMs = Math.min(retryMs * 2, maxRetryMs);
-      continue;
+  let latest;
+  let segmentNumber = 0;
+  let notify;
+  let captureFailed = false;
+  // Keep recording while the server works. Hold at most one completed
+  // segment so a slow connection cannot build up a backlog of stale audio.
+  const recording = (async () => {
+    while (!capture.signal.aborted) {
+      segmentNumber += 1;
+      const blob = await recordSegment(stream, capture.signal);
+      latest = { blob, number: segmentNumber };
+      notify?.();
     }
-    if (signal.aborted) return;
-    onResult(result, segmentNumber);
-    if (terminalMicResults.has(result.status)) return;
-    if (result.status === "busy") await waitForNextSample(retryMs, signal);
-    retryMs = segmentMs;
+  })().catch(() => {
+    captureFailed = !capture.signal.aborted;
+    notify?.();
+  });
+
+  let retryMs = segmentMs;
+  try {
+    while (!signal.aborted) {
+      if (!latest && !captureFailed) {
+        onPhase("recording", segmentNumber);
+        await new Promise(resolve => { notify = resolve; });
+        notify = undefined;
+      }
+      if (signal.aborted) return;
+      if (captureFailed) {
+        onResult({ status: "capture_error" }, segmentNumber);
+        return;
+      }
+      const { blob, number } = latest;
+      latest = undefined;
+
+      let audioWav;
+      try {
+        audioWav = await encodeAudioWav(blob, enhanceContext ? 48000 : undefined);
+      } catch {
+        if (!signal.aborted) onResult({ status: "capture_error" }, number);
+        return;
+      }
+      if (signal.aborted) return;
+
+      let result;
+      try {
+        onPhase("queued", number);
+        result = await analyze({
+          media_type: "audio",
+          audio_wav: audioWav,
+          ...(enhanceContext ? { enhance_context: true } : {}),
+          ...(Number.isInteger(sourceRate) && sourceRate > 0 ? { source_sample_rate_hz: sourceRate } : {}),
+        }, signal, () => onPhase("sending", number));
+      } catch {
+        if (signal.aborted) return;
+        result = { status: "network_error" };
+      }
+      if (signal.aborted) return;
+      onResult(result, number);
+      if (terminalMicResults.has(result.status)) return;
+      if (result.status === "busy" || result.status === "network_error") {
+        await waitForNextSample(retryMs, signal);
+        retryMs = Math.min(retryMs * 2, maxRetryMs);
+      } else {
+        retryMs = segmentMs;
+      }
+    }
+  } finally {
+    stopCapture();
+    signal.removeEventListener("abort", stopCapture);
+    await recording;
   }
 }

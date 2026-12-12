@@ -12,7 +12,7 @@ const riskMessages = {
 
 const resultMessages = {
   insufficient_quality: ["Chưa đủ chất lượng để đánh giá", "Hãy thử gửi ảnh hoặc clip gốc rõ hơn, có khuôn mặt nhìn thấy được."],
-  model_unavailable: ["Chưa thể đánh giá deepfake", "Bản thử nghiệm đang chờ kết nối mô hình. Tệp này chưa có kết quả phân tích."],
+  model_unavailable: ["Mô hình phân tích chưa sẵn sàng", "Máy chủ đã nhận yêu cầu nhưng chưa trả được kết quả. Hãy thử kiểm tra lại sau."],
   invalid_media: ["Không đọc được tệp", "Hãy chọn ảnh, video hoặc tệp âm thanh khác mà trình duyệt có thể mở."],
   payload_too_large: ["Dữ liệu ảnh quá lớn", "Hãy thử chọn phiên bản tệp có dung lượng nhỏ hơn."],
   network_error: ["Không gửi được yêu cầu", "Hãy kiểm tra kết nối mạng và thử lại."],

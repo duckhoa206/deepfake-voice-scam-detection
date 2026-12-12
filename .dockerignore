@@ -7,6 +7,8 @@
 !backend/src/
 !backend/src/*.py
 !models/
+!models/face-checkpoint.json
+!models/provision_checkpoints.py
 !models/voice-checkpoints.json
 !models/checkpoints/
 models/checkpoints/*
