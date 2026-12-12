@@ -12,6 +12,7 @@ const phases = {
   model_unavailable: "Mô hình chưa sẵn sàng.",
   busy: "Máy chủ đang bận.",
   timeout: "Máy chủ phản hồi quá chậm.",
+  network_error: "Mất kết nối với máy chủ phân tích.",
   error: "Không phân tích được mẫu.",
 };
 const date = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" });
@@ -72,7 +73,8 @@ function renderSegments(sessionId, segments) {
   }
   for (const row of existing.values()) row.remove();
   get("segments-empty").hidden = visible.length > 0;
-  setText("audio-result", visible.length ? segmentResult(visible[0]) : "");
+  const latest = visible.length ? segmentResult(visible[0]) : "";
+  setText("audio-result", latest === get("audio-status").textContent && !get("audio-status").hidden ? "" : latest);
   get("audio-result").classList.toggle("warning", Boolean(visible[0]?.scamIntent));
 }
 
