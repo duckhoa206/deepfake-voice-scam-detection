@@ -111,7 +111,7 @@ export default function LiveCamera() {
       const outcome = scenario === "quality"
         ? (demoMedia === "audio" ? "Âm thanh chưa đủ rõ" : "Hình ảnh chưa đủ rõ")
         : demoOutcomes[scenario];
-      setToast({ result: scenario, title: `Mô phỏng ${demoMedia === "audio" ? "âm thanh" : "video"} · ${outcome}`, demo: true });
+      setToast({ result: scenario, title: `Mô phỏng ${demoMedia === "audio" ? "âm thanh" : "video"}: ${outcome}`, demo: true });
     }, 850);
     return () => clearTimeout(timer);
   }, [demo, demoMedia, scenario]);
@@ -131,7 +131,7 @@ export default function LiveCamera() {
       setCameraResult(result);
       if (result.status !== "analyzed") return;
       if (result.risk === "high" && !wasHigh) {
-        setToast({ result: "high", title: "Cảnh báo hình ảnh · Nghi vấn cao", source: "camera" });
+        setToast({ result: "high", title: "Hình ảnh có mức nghi vấn cao", source: "camera" });
       }
       wasHigh = result.risk === "high";
     });
@@ -256,7 +256,7 @@ export default function LiveCamera() {
         if (micSession.current !== current) return;
         setMicProgress("");
         if (result.status !== "network_error" && result.status !== "capture_error") {
-          setMicReceipt(`Máy chủ đã phản hồi · đoạn ${segment}`);
+          setMicReceipt(`Máy chủ đã phản hồi đoạn ${segment}`);
         }
         if (result.status === "analyzed" || result.branches) setAudioResult({ ...result, segment });
         if (terminalMicResults.has(result.status)) {
@@ -269,7 +269,7 @@ export default function LiveCamera() {
           const reason = result.reason_codes?.[0];
           setToast({
             result: "high",
-            title: "Cảnh báo âm thanh · Nghi vấn cao",
+            title: "Âm thanh có mức nghi vấn cao",
             detail: typeof reason === "string" ? describeReason(reason) : "",
             source: "mic",
           });
@@ -280,6 +280,8 @@ export default function LiveCamera() {
   }
 
   const cameraOn = camera === "on";
+  const cameraChecking = cameraAnalysis && cameraResult?.status !== "model_unavailable" &&
+    cameraResult?.status !== "unsupported";
   const micOn = mic === "on";
   const active = camera !== "off" || mic !== "off" || demo;
   const cameraLabel = cameraOn ? "Tắt camera" : camera === "opening" ? "Hủy mở camera" : "Bật camera";
@@ -295,6 +297,9 @@ export default function LiveCamera() {
         <div className="camera-heading">
           <h2 id="camera-heading">Xem trước cuộc gọi</h2>
           {demo && <span className="demo-tag">Bản demo</span>}
+          {cameraOn && <span className="camera-state" data-active={cameraChecking}>
+            {cameraChecking ? "Đang kiểm tra khung hình" : "Camera đang bật"}
+          </span>}
         </div>
         <div className="viewfinder" data-camera={cameraOn}>
           <video ref={video} muted playsInline aria-label="Hình ảnh camera trực tiếp" />
@@ -361,7 +366,7 @@ export default function LiveCamera() {
         {!demo && (audioResult || cameraAnalysis || cameraResult) && <section className="studio-card live-results" aria-labelledby="live-results-heading">
           <h2 id="live-results-heading">Kết quả từ máy chủ</h2>
           {audioResult && <div>
-            <h3>Âm thanh · đoạn {audioResult.segment}</h3>
+            <h3>Đoạn âm thanh {audioResult.segment}</h3>
             <p>{riskLabels[audioResult.risk] ?? micMessages[audioResult.status]}</p>
             <AnalysisDetails result={audioResult} />
           </div>}
@@ -369,7 +374,7 @@ export default function LiveCamera() {
             <h3>Lô khung hình camera</h3>
             <p role="status">{cameraResult ? cameraMessages[cameraResult.status] : "Đang lấy khung hình…"}</p>
             {cameraResult?.status === "analyzed" && <p><strong>{riskLabels[cameraResult.risk]}</strong>
-              {Number.isFinite(cameraResult.score) && ` · ${new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 }).format(cameraResult.score)}`}
+              {Number.isFinite(cameraResult.score) && ` (${new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 }).format(cameraResult.score)})`}
             </p>}
           </div>}
         </section>}
@@ -397,10 +402,11 @@ export default function LiveCamera() {
               {Object.entries(demoOutcomes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select></label>
           </div>
-          <button className="secondary" type="button" onClick={() => {
+          <button className="secondary" type="button" aria-describedby="demo-device-help" onClick={() => {
             stopAll();
             if (!demo) setDemo(true);
-          }}>{demo ? "Dừng demo" : "Chạy demo không cần thiết bị"}</button>
+          }}>{demo ? "Dừng demo" : "Chạy demo"}</button>
+          <p className="demo-device-help" id="demo-device-help">Không cần bật mic hoặc camera.</p>
         </details>
         <div className="call-information">
           <h2>Cách phiên kiểm tra hoạt động</h2>

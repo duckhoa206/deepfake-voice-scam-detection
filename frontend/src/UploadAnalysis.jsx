@@ -137,7 +137,7 @@ export default function UploadAnalysis() {
           <section className="panel" aria-label="Tải ảnh, video hoặc âm thanh">
             <form onSubmit={analyze}>
               <h2>Chọn ảnh, video hoặc âm thanh</h2>
-              <p id="supported-formats" className="field-help">JPG, PNG, WebP · MP4, MOV, WebM · WAV, MP3, M4A và tệp âm thanh trình duyệt hỗ trợ</p>
+              <p id="supported-formats" className="field-help">Ảnh JPG, PNG, WebP. Video MP4, MOV, WebM. Âm thanh WAV, MP3, M4A và các định dạng trình duyệt hỗ trợ.</p>
               <label className="file-picker">
                 <input
                   id="media-file"
