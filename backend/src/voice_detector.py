@@ -1,0 +1,407 @@
+"""Run local acoustic and Vietnamese context analysis on PCM16 WAV audio."""
+
+from dataclasses import dataclass
+from functools import cache
+import hashlib
+import importlib.util
+import json
+import logging
+import math
+from pathlib import Path
+import re
+import struct
+from threading import Lock
+import unicodedata
+
+import numpy as np
+from scipy.signal import resample_poly
+
+
+SAMPLE_RATE = 16_000
+FRAME_SAMPLES = 160
+WINDOW = 64_600
+HOP = 32_300
+MODEL_ROOT = Path(__file__).resolve().parents[2] / "models"
+CHECKPOINTS = MODEL_ROOT / "checkpoints"
+MANIFEST = MODEL_ROOT / "voice-checkpoints.json"
+AASIST = "clovaai/aasist"
+WHISPER = "openai/whisper-tiny"
+LOG = logging.getLogger(__name__)
+_acoustic_lock = Lock()
+_whisper_lock = Lock()
+
+
+@dataclass(frozen=True)
+class Evidence:
+    rule: str
+    start_s: float
+    end_s: float
+
+
+@dataclass(frozen=True)
+class VoiceResult:
+    status: str
+    voice_fake_score: float | None
+    scam_intent_score: float | None
+    branches: dict[str, str]
+    reason_codes: tuple[str, ...]
+    evidence: tuple[Evidence, ...]
+    acoustic_interval: tuple[float, float] | None
+    duration_s: float
+    source_sample_rate_hz: int
+    narrowband: bool
+
+
+@dataclass(frozen=True)
+class _Span:
+    start: int
+    end: int
+    original_start: int
+    original_end: int
+
+
+@dataclass(frozen=True)
+class _Audio:
+    samples: np.ndarray
+    spans: tuple[_Span, ...]
+    speech_samples: int
+    wav_rate: int
+    wav_frames: int
+
+    def interval(self, start: int, end: int) -> tuple[float, float]:
+        first = next(span for span in self.spans if span.start <= start < span.end)
+        last = next(span for span in self.spans if span.start < end <= span.end)
+        original_start = (
+            first.original_start
+            + (start - first.start) * (first.original_end - first.original_start)
+            / (first.end - first.start)
+        )
+        original_end = (
+            last.original_start
+            + (end - last.start) * (last.original_end - last.original_start)
+            / (last.end - last.start)
+        )
+        return original_start / self.wav_rate, original_end / self.wav_rate
+
+
+@dataclass(frozen=True)
+class _Segment:
+    text: str
+    start_s: float
+    end_s: float
+
+
+def _read_wav(wav_bytes: bytes) -> tuple[np.ndarray, int]:
+    if not isinstance(wav_bytes, bytes) or len(wav_bytes) < 12:
+        raise ValueError("invalid PCM16 WAV")
+    riff, size, form = struct.unpack_from("<4sI4s", wav_bytes)
+    limit = 8 + size
+    if riff != b"RIFF" or form != b"WAVE" or limit > len(wav_bytes):
+        raise ValueError("invalid PCM16 WAV")
+    offset = 12
+    fmt = None
+    data = None
+    while offset + 8 <= limit:
+        tag, length = struct.unpack_from("<4sI", wav_bytes, offset)
+        start = offset + 8
+        end = start + length
+        offset = end + (length % 2)
+        if offset > limit:
+            raise ValueError("truncated WAV chunk")
+        if tag == b"fmt ":
+            if fmt is not None or length < 16:
+                raise ValueError("invalid WAV format chunk")
+            fmt = struct.unpack_from("<HHIIHH", wav_bytes, start)
+            if fmt[0] == 0xFFFE and length >= 40:
+                extension_size, valid_bits = struct.unpack_from("<HH", wav_bytes, start + 16)
+                pcm_guid = bytes.fromhex("0100000000001000800000aa00389b71")
+                if (
+                    extension_size >= 22 and 18 + extension_size <= length
+                    and valid_bits == 16 and wav_bytes[start + 24:start + 40] == pcm_guid
+                ):
+                    fmt = (1, *fmt[1:])
+        elif tag == b"data":
+            if data is not None:
+                raise ValueError("multiple WAV data chunks")
+            data = (start, length)
+    if offset != limit or fmt is None or data is None:
+        raise ValueError("incomplete PCM16 WAV")
+    encoding, channels, rate, byte_rate, align, bits = fmt
+    if (
+        encoding != 1 or channels not in (1, 2) or not 8_000 <= rate <= 48_000
+        or bits != 16 or align != channels * 2 or byte_rate != rate * align
+    ):
+        raise ValueError("unsupported PCM16 WAV format")
+    start, length = data
+    if length % align or length // align > 30 * rate:
+        raise ValueError("invalid PCM16 length or WAV longer than 30 seconds")
+    pcm = np.frombuffer(wav_bytes, dtype="<i2", count=length // 2, offset=start)
+    samples = pcm.astype(np.float32) / 32768.0
+    return samples.reshape(-1, channels).mean(axis=1), rate
+
+
+def _runs(mask: np.ndarray, length: int):
+    boundaries = np.r_[0, np.flatnonzero(mask[1:] != mask[:-1]) + 1, len(mask)]
+    for first, last in zip(boundaries[:-1], boundaries[1:]):
+        yield int(first) * FRAME_SAMPLES, min(int(last) * FRAME_SAMPLES, length), mask[first]
+
+
+def _preprocess(wav_bytes: bytes) -> _Audio:
+    samples, rate = _read_wav(wav_bytes)
+    frames = len(samples)
+    empty = _Audio(np.empty(0, dtype=np.float32), (), 0, rate, frames)
+    if not frames:
+        return empty
+    if rate != SAMPLE_RATE:
+        divisor = math.gcd(rate, SAMPLE_RATE)
+        samples = resample_poly(samples, SAMPLE_RATE // divisor, rate // divisor)
+    length = len(samples)
+    peak = float(np.max(np.abs(samples)))
+    starts = np.arange(0, length, FRAME_SAMPLES)
+    counts = np.minimum(FRAME_SAMPLES, length - starts)
+    rms = np.sqrt(np.add.reduceat(samples ** 2, starts) / counts)
+    floor = 10 ** (-50 / 20)
+    if peak == 0 or rms.max() < floor:
+        return empty
+    speech = rms >= max(floor, rms.max() * 10 ** (-35 / 20))
+    for start, end, voiced in _runs(speech, length):
+        if voiced and end - start < 800:
+            speech[start // FRAME_SAMPLES:(end + FRAME_SAMPLES - 1) // FRAME_SAMPLES] = False
+    speech_samples = 0
+    keep_start = 0
+    kept = []
+    for start, end, voiced in _runs(speech, length):
+        if voiced:
+            speech_samples += end - start
+        elif end - start > 3200:
+            if keep_start < start:
+                kept.append((keep_start, start))
+            keep_start = end
+    if keep_start < length:
+        kept.append((keep_start, length))
+    pieces = []
+    spans = []
+    offset = 0
+    for start, end in kept:
+        next_offset = offset + end - start
+        spans.append(_Span(offset, next_offset, start * rate // SAMPLE_RATE,
+                           min(frames, end * rate // SAMPLE_RATE)))
+        pieces.append(samples[start:end] / peak)
+        offset = next_offset
+    compact = np.concatenate(pieces) if pieces else empty.samples
+    return _Audio(compact, tuple(spans), speech_samples, rate, frames)
+
+
+def _verified_checkpoint(repo: str, required: set[str]) -> Path:
+    entry = json.loads(MANIFEST.read_text(encoding="utf-8"))[repo]
+    revision, files = entry["revision"], entry["sha256"]
+    if not re.fullmatch(r"[0-9a-f]{40}", revision) or not required <= files.keys():
+        raise ValueError("invalid checkpoint manifest")
+    directory = CHECKPOINTS / repo / revision
+    for name, digest in files.items():
+        if name in ("", ".", "..") or Path(name).name != name:
+            raise ValueError("invalid checkpoint filename")
+        with (directory / name).open("rb") as asset:
+            if hashlib.file_digest(asset, "sha256").hexdigest() != digest:
+                raise ValueError(f"checkpoint checksum mismatch for {name}")
+    return directory
+
+
+@cache
+def _load_acoustic():
+    import torch
+
+    directory = _verified_checkpoint(AASIST, {"AASIST-L.conf", "AASIST-L.pth", "AASIST.py",
+                                              "LICENSE", "NOTICE"})
+    config = json.loads((directory / "AASIST-L.conf").read_text(encoding="utf-8"))
+    spec = importlib.util.spec_from_file_location("_voice_aasist", directory / "AASIST.py")
+    architecture = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(architecture)
+    model = architecture.Model(config["model_config"])
+    weights = torch.load(directory / "AASIST-L.pth", map_location="cpu", weights_only=True)
+    model.load_state_dict(weights, strict=True)
+    return model.to("cpu").eval()
+
+
+@cache
+def _load_whisper():
+    from transformers import WhisperForConditionalGeneration, WhisperProcessor
+
+    directory = _verified_checkpoint(
+        WHISPER, {"model.safetensors", "config.json", "generation_config.json",
+                  "preprocessor_config.json", "tokenizer_config.json", "vocab.json",
+                  "merges.txt", "normalizer.json", "added_tokens.json", "special_tokens_map.json",
+                  "tokenizer.json"},
+    )
+    processor = WhisperProcessor.from_pretrained(directory, local_files_only=True)
+    model = WhisperForConditionalGeneration.from_pretrained(
+        directory, local_files_only=True, use_safetensors=True,
+    )
+    return processor, model.to("cpu").eval()
+
+
+def _score_acoustic(audio: _Audio) -> tuple[float, tuple[float, float]]:
+    import torch
+
+    with _acoustic_lock:
+        model = _load_acoustic()
+    length = len(audio.samples)
+    last_offset = max(0, length - WINDOW)
+    offsets = list(range(0, last_offset + 1, HOP))
+    if offsets[-1] != last_offset:
+        offsets.append(last_offset)
+    scores = []
+    with torch.inference_mode():
+        for start in offsets:
+            window = audio.samples[start:start + WINDOW]
+            if len(window) < WINDOW:
+                window = np.tile(window, math.ceil(WINDOW / len(window)))[:WINDOW]
+            _, logits = model(torch.from_numpy(window).unsqueeze(0))
+            if logits.shape != (1, 2) or not torch.isfinite(logits).all():
+                raise ValueError("invalid AASIST-L logits")
+            scores.append(logits.float().softmax(dim=-1)[0, 0].item())
+    best = max(range(len(scores)), key=scores.__getitem__)
+    start = offsets[best]
+    return (sum(scores) / len(scores) + scores[best]) / 2, audio.interval(
+        start, min(start + WINDOW, length),
+    )
+
+
+def _transcribe(audio: _Audio) -> list[_Segment]:
+    import torch
+
+    with _whisper_lock:
+        processor, model = _load_whisper()
+    features = processor(audio.samples, sampling_rate=SAMPLE_RATE, return_tensors="pt",
+                         return_attention_mask=True)
+    with torch.inference_mode():
+        output = model.generate(
+            **features, task="transcribe", language="vi", do_sample=False, num_beams=1,
+            return_timestamps=True, return_segments=True,
+        )
+    segments = []
+    length = len(audio.samples)
+    for segment in output["segments"][0]:
+        text = processor.decode(segment["tokens"], skip_special_tokens=True).strip()
+        start = max(0, round(float(segment["start"]) * SAMPLE_RATE))
+        end = min(length, round(float(segment["end"]) * SAMPLE_RATE))
+        if text and start < end:
+            segments.append(_Segment(text, *audio.interval(start, end)))
+    return segments
+
+
+_TOKEN = re.compile(r"\w+|[^\w\s]", re.UNICODE)
+_NEGATION = re.compile(r"\b(?:đừng|không được|tuyệt đối không)\b")
+_URGENCY = re.compile(r"\b(?:ngay|gấp|lập tức|tài khoản mới)\b")
+_OTP_VARIANTS = {
+    ("ô", "tê", "pê"),
+    ("o", "tê", "pê"),
+    ("ô", "tê", "bê"),
+    ("o", "t", "p"),
+    ("mã", "xác", "thực"),
+    ("mã", "bảo", "mật"),
+}
+_RULES = (
+    ("request_otp", (("đọc",), ("gửi",), ("cung", "cấp")),
+     (("otp",),), 0.90),
+    ("request_transfer", (("chuyển",), ("gửi",)), (("tiền",), ("khoản",)), 0.55),
+)
+
+
+def _clauses(segments: list[_Segment]):
+    clause = []
+    previous = None
+    for segment in segments:
+        if previous is not None and segment.start_s - previous.end_s > 1:
+            yield clause
+            clause = []
+        for token in _TOKEN.findall(unicodedata.normalize("NFC", segment.text.lower())):
+            if token[0].isalnum():
+                clause.append((token, segment, segment))
+            elif clause:
+                yield clause
+                clause = []
+        previous = segment
+    if clause:
+        yield clause
+
+
+def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Evidence, ...]]:
+    score = None
+    evidence = []
+    for clause in _clauses(segments):
+        words = [word for word, _, _ in clause]
+        for i in range(len(words) - 3, -1, -1):
+            if tuple(words[i:i + 3]) in _OTP_VARIANTS:
+                words[i:i + 3] = ["otp"]
+                clause[i:i + 3] = [("otp", clause[i][1], clause[i + 2][2])]
+        score = 0.0 if score is None else score
+        text = " ".join(words)
+        urgency = _URGENCY.search(text)
+        urgency_bounds = (
+            (text.count(" ", 0, urgency.start()), text.count(" ", 0, urgency.end()))
+            if urgency else None
+        )
+        for i in range(len(words)):
+            if _NEGATION.search(" ".join(words[max(0, i - 4):i])):
+                continue
+            for code, verbs, objects, base in _RULES:
+                for verb in verbs:
+                    if tuple(words[i:i + len(verb)]) != verb:
+                        continue
+                    after_verb = i + len(verb)
+                    # The object may start up to five words after the verb ends.
+                    for j in range(after_verb, min(len(words), after_verb + 5)):
+                        for obj in objects:
+                            end = j + len(obj)
+                            if tuple(words[j:end]) != obj:
+                                continue
+                            first, last = i, end - 1
+                            rule_score = base
+                            if code == "request_transfer" and urgency_bounds:
+                                first = min(first, urgency_bounds[0])
+                                last = max(last, urgency_bounds[1])
+                                rule_score = 0.85
+                            score = max(score, rule_score)
+                            match = Evidence(code, clause[first][1].start_s, clause[last][2].end_s)
+                            if match not in evidence:
+                                evidence.append(match)
+    return score, tuple(evidence)
+
+
+def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None) -> VoiceResult:
+    """Analyze a WAV locally. Raise ValueError for malformed or unsupported media."""
+    if source_sample_rate_hz is not None and (
+        type(source_sample_rate_hz) is not int or source_sample_rate_hz <= 0
+    ):
+        raise ValueError("invalid source sample rate")
+    audio = _preprocess(wav_bytes)
+    source_rate = source_sample_rate_hz or audio.wav_rate
+    voice = context = interval = None
+    evidence = ()
+    branches = dict.fromkeys(("voice", "context"), "insufficient_quality")
+    if audio.speech_samples >= SAMPLE_RATE:
+        try:
+            voice, interval = _score_acoustic(audio)
+            branches["voice"] = "ok"
+        except Exception:
+            LOG.exception("AASIST-L inference failed")
+            branches["voice"] = "model_unavailable"
+    if audio.speech_samples >= SAMPLE_RATE // 2:
+        try:
+            context, evidence = _score_context(_transcribe(audio))
+            if context is not None:
+                branches["context"] = "ok"
+        except Exception:
+            LOG.exception("Whisper inference failed")
+            branches["context"] = "model_unavailable"
+    if voice is not None or context is not None:
+        status = "analyzed"
+    elif "model_unavailable" in branches.values():
+        status = "model_unavailable"
+    else:
+        status = "insufficient_quality"
+    return VoiceResult(
+        status, voice, context, branches, tuple(dict.fromkeys(item.rule for item in evidence)),
+        evidence, interval, audio.wav_frames / audio.wav_rate, source_rate, source_rate <= 8000,
+    )
