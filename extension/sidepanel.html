@@ -3,43 +3,52 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AI-Scam cho Google Meet</title>
+  <title>CallGuard cho Google Meet</title>
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
   <header>
-    <img src="shield.png" alt="" width="32" height="32">
-    <h1>AI-Scam cho Google Meet</h1>
+    <img src="icons/callguard.svg" alt="" width="32" height="32">
+    <h1>CallGuard</h1>
   </header>
   <main>
     <section aria-labelledby="call-title">
-      <div class="heading">
-        <h2 id="call-title">Cuộc gọi</h2>
-        <span id="server" class="tag" hidden></span>
-      </div>
-      <p id="status" role="status">Đang kiểm tra tab hiện tại…</p>
+      <h2 id="call-title">Cuộc gọi</h2>
+      <p id="status" class="call-status" role="status">Đang kiểm tra tab…</p>
       <div class="actions">
-        <button id="start" class="primary" hidden>Bảo vệ cuộc gọi này</button>
+        <button id="start" class="primary" hidden>Bật bảo vệ</button>
         <button id="stop" class="stop" hidden>Dừng bảo vệ</button>
         <button id="pick" hidden>Chọn ô người đối diện</button>
       </div>
-      <p id="consent" class="muted" hidden>Hãy xin phép người tham gia trước khi gửi tiếng hoặc hình từ Meet tới máy chủ phân tích.</p>
+      <p id="consent" class="muted" hidden>Xin phép người tham gia trước khi gửi tiếng hoặc hình lên máy chủ.</p>
       <p id="feedback" role="status" hidden></p>
       <p id="image-status" hidden></p>
       <div id="audio" hidden>
-        <label for="audio-meter">Mức tiếng trên nền ồn</label>
-        <meter id="audio-meter" min="0" max="100" value="0"></meter>
+        <div class="audio-level">
+          <label for="audio-meter">Mức âm</label>
+          <meter id="audio-meter" min="0" max="100" value="0"></meter>
+        </div>
         <p id="audio-capture" role="status"></p>
         <p id="audio-status" class="muted"></p>
         <p id="audio-result"></p>
-        <p id="audio-details" class="muted"></p>
-        <h3>Đoạn âm thanh gần đây</h3>
-        <p id="segments-empty" class="muted">Đang chờ đoạn đầu tiên.</p>
-        <ol id="segments"></ol>
+        <details id="audio-inspect">
+          <summary>Chi tiết âm thanh</summary>
+          <p id="audio-details" class="muted"></p>
+          <p id="segments-empty" class="muted">Chưa có đoạn âm thanh.</p>
+          <ol id="segments"></ol>
+        </details>
       </div>
     </section>
+    <section aria-labelledby="history-title">
+      <div class="heading">
+        <h2 id="history-title">Cảnh báo</h2>
+        <button id="clear" class="text-button" hidden>Xóa lịch sử</button>
+      </div>
+      <p id="history-empty" class="muted">Chưa có cảnh báo.</p>
+      <ul id="history"></ul>
+    </section>
     <section aria-label="Cài đặt">
-      <details id="settings" open>
+      <details id="settings">
         <summary>Cài đặt</summary>
         <p id="settings-note" class="muted" hidden>Áp dụng từ lần bật bảo vệ tiếp theo.</p>
         <fieldset id="sources">
@@ -47,22 +56,15 @@
           <label class="option"><input id="use-audio" type="checkbox"> Tiếng từ tab Meet</label>
           <label class="option"><input id="use-video" type="checkbox"> Ô video đã chọn</label>
         </fieldset>
-        <label class="option"><input id="enhance" type="checkbox"> Lọc nhiễu lời nói (HarmoChrono)</label>
-        <label class="option" for="backend">Máy chủ phân tích</label>
+        <label class="option"><input id="enhance" type="checkbox"> Lọc nhiễu lời nói</label>
+        <label class="server-label" for="backend">Máy chủ phân tích</label>
         <select id="backend">
-          <option value="local">Local</option>
+          <option value="local">Máy này (Local)</option>
           <option value="production">Vercel</option>
         </select>
+        <div class="actions"><button id="test">Thử thông báo</button></div>
+        <p id="settings-feedback" role="status" hidden></p>
       </details>
-    </section>
-    <section aria-labelledby="history-title">
-      <h2 id="history-title">Lịch sử cảnh báo</h2>
-      <div class="actions history-actions">
-        <button id="test">Thử thông báo</button>
-        <button id="clear" hidden>Xóa lịch sử</button>
-      </div>
-      <p id="history-empty" class="muted">Chưa có cảnh báo.</p>
-      <ul id="history"></ul>
     </section>
   </main>
   <template id="segment-template">

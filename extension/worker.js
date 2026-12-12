@@ -43,7 +43,7 @@ async function closeSession(current) {
 async function notify(type) {
   const { title, message } = alerts[type];
   await chrome.notifications.create({
-    type: "basic", iconUrl: chrome.runtime.getURL("shield.png"), title, message,
+    type: "basic", iconUrl: chrome.runtime.getURL("icons/callguard-128.png"), title, message,
   });
 }
 
@@ -56,14 +56,14 @@ async function dispatch(message, sender) {
   if (message.action === "start" && fromPanel) {
     const tab = await chrome.tabs.get(message.tabId);
     const room = meetRoom(tab.url);
-    if (!tab.url) throw new Error("Bấm biểu tượng AI-Scam ngay trên tab Meet này để cấp quyền.");
+    if (!tab.url) throw new Error("Bấm biểu tượng CallGuard ngay trên tab Meet này để cấp quyền.");
     if (!tab.active || !room || current) throw new Error("Hãy mở đúng tab Meet và dừng phiên bảo vệ trước đó.");
     const settings = { ...defaults, ...(await chrome.storage.local.get("settings")).settings };
     if (!settings.audio && !settings.video) throw new Error("Hãy bật ít nhất một loại phân tích trong phần quản lý.");
     try {
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["meet.js"] });
     } catch {
-      throw new Error("Bấm biểu tượng AI-Scam ngay trên tab Meet này để cấp quyền.");
+      throw new Error("Bấm biểu tượng CallGuard ngay trên tab Meet này để cấp quyền.");
     }
     const tabStatus = await chrome.tabs.sendMessage(tab.id, { action: "inspect" });
     if (!tabStatus?.inCall) throw new Error("Hãy tham gia cuộc gọi Meet trước khi bật bảo vệ.");
@@ -237,8 +237,8 @@ function managePanel(message) {
         });
         const notified = await chrome.notifications.create({
           type: "basic",
-          iconUrl: chrome.runtime.getURL("shield.png"),
-          title: "Thông báo thử AI-Scam",
+          iconUrl: chrome.runtime.getURL("icons/callguard-128.png"),
+          title: "Thông báo thử CallGuard",
           message: "Bạn có thể xem lại thông báo thử trong lịch sử.",
         }).then(() => true, () => false);
         return { recorded: true, notified };
