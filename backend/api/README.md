@@ -36,7 +36,7 @@ Ví dụ response đầy đủ cho request có audio.
 }
 ```
 
-Mỗi nhánh có trạng thái `ok`, `absent`, `insufficient_quality` hoặc `model_unavailable`. Điểm của nhánh khác `ok` là `null`. `reason_codes` và `evidence` mô tả các quy tắc ngữ cảnh khớp. Mốc thời gian tính theo giây trên tệp gốc.
+Mỗi nhánh có trạng thái `ok`, `absent`, `insufficient_quality` hoặc `model_unavailable`. Điểm của nhánh khác `ok` là `null`. Điểm ngữ cảnh lấy giá trị lớn hơn giữa quy tắc từ khóa và điểm tương đồng ngữ nghĩa của Whisper transcript. Nếu checkpoint embedding gặp lỗi, nhánh ngữ cảnh dùng điểm từ khóa. `reason_codes` và `evidence` mô tả dấu hiệu khớp. Mốc thời gian tính theo giây trên tệp gốc.
 
 | HTTP | `status` | Điều kiện |
 | --- | --- | --- |
@@ -54,7 +54,23 @@ Với request có audio, `insufficient_quality` và `model_unavailable` trả sc
 
 Chạy theo [hướng dẫn ở gốc repo](../../README.md). Server đọc `HOST` (mặc định `127.0.0.1`), `PORT` (mặc định `8000`) và `MAX_CONCURRENCY` (mặc định `1`). `--port` ưu tiên hơn `PORT`. Server nạp checkpoint trước khi phục vụ HTTP. Dùng `PREWARM_MODELS=0` để nạp ở request đầu tiên.
 
-Chuẩn bị bundle trong `models/checkpoints/` gồm AASIST-L, Whisper base và checkpoint hình dima806. Dùng đúng revision và SHA-256 trong [manifest âm thanh](../../models/voice-checkpoints.json) và đường dẫn checkpoint trong [detector hình ảnh](../src/detector.py). Git bỏ qua thư mục checkpoint, vì vậy bản build dùng Git cần lấy bundle từ kho artifact. Image chạy offline, lắng nghe trên `0.0.0.0:8000` theo mặc định.
+Chuẩn bị bundle trong `models/checkpoints/` gồm AASIST-L, Whisper base, multilingual-e5-small và checkpoint hình dima806. Dùng đúng revision và SHA-256 trong [manifest âm thanh](../../models/voice-checkpoints.json) và đường dẫn checkpoint trong [detector hình ảnh](../src/detector.py). Git bỏ qua thư mục checkpoint, vì vậy bản build dùng Git cần lấy bundle từ kho artifact. Image chạy với `HF_HUB_OFFLINE=1` và lắng nghe trên `0.0.0.0:8000` theo mặc định.
+
+Để chuẩn bị checkpoint embedding từ Hugging Face trên máy có mạng, chạy từ gốc repo.
+
+```bash
+python - <<'PY'
+import json
+from huggingface_hub import snapshot_download
+
+repo = "intfloat/multilingual-e5-small"
+with open("models/voice-checkpoints.json") as manifest:
+    entry = json.load(manifest)[repo]
+revision = entry["revision"]
+snapshot_download(repo, revision=revision, allow_patterns=list(entry["sha256"]),
+                  local_dir=f"models/checkpoints/{repo}/{revision}")
+PY
+```
 
 ```bash
 docker build -t ai-scam-backend .
@@ -62,4 +78,4 @@ docker run --rm --cpus 2 --memory 4g -p 8000:8000 ai-scam-backend
 curl --fail http://127.0.0.1:8000/api/health
 ```
 
-[Cấu hình Vercel Services](../../vercel.json) định tuyến thẳng vào container và giữ đường dẫn `/api`. Khi chạy Vite riêng, [proxy local](../../frontend/vite.config.js) chuyển cùng đường dẫn tới server Python.
+[Cấu hình Vercel Services](../../vercel.json) định tuyến thẳng vào container và giữ đường dẫn `/api`. Cấu hình `frontend/vercel.mjs` cũ đọc `BACKEND_URL` để trỏ tới một backend HTTPS riêng. Với cấu hình Services hiện tại, `BACKEND_URL` chỉ dùng cho [proxy local của Vite](../../frontend/vite.config.js).

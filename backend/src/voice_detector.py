@@ -22,17 +22,22 @@ SAMPLE_RATE = 16_000
 FRAME_SAMPLES = 160
 WINDOW = 64_600
 HOP = 32_300
-# A margin near 7 reaches 0.70 after calibration on the local Vietnamese samples.
-ACOUSTIC_MARGIN_OFFSET = 5.30
+# With silence padding for short clips, a margin near 7.44 reaches 0.70.
+ACOUSTIC_MARGIN_OFFSET = 5.75
 ACOUSTIC_TEMPERATURE = 2.0
 MODEL_ROOT = Path(__file__).resolve().parents[2] / "models"
 CHECKPOINTS = MODEL_ROOT / "checkpoints"
 MANIFEST = MODEL_ROOT / "voice-checkpoints.json"
 AASIST = "clovaai/aasist"
 WHISPER = "openai/whisper-base"
+EMBEDDING = "intfloat/multilingual-e5-small"
+WHISPER_INITIAL_PROMPT = (
+    "Cuộc gọi điện thoại tiếng Việt về ngân hàng, mã OTP, chuyển khoản, công an, xác minh tài khoản."
+)
 LOG = logging.getLogger(__name__)
 _acoustic_lock = Lock()
 _whisper_lock = Lock()
+_embedding_lock = Lock()
 
 
 @dataclass(frozen=True)
@@ -262,7 +267,8 @@ def _score_acoustic(audio: _Audio) -> tuple[float, tuple[float, float]]:
         for start in offsets:
             window = audio.waveform[start:start + WINDOW]
             if len(window) < WINDOW:
-                window = np.tile(window, math.ceil(WINDOW / len(window)))[:WINDOW]
+                # Keep a short utterance contiguous without repeating its speech.
+                window = np.pad(window, (0, WINDOW - len(window)))
             _, logits = model(torch.from_numpy(window).unsqueeze(0))
             if logits.shape != (1, 2) or not torch.isfinite(logits).all():
                 raise ValueError("invalid AASIST-L logits")
@@ -285,10 +291,11 @@ def _transcribe(audio: _Audio) -> list[_Segment]:
         processor, model = _load_whisper()
     features = processor(audio.samples, sampling_rate=SAMPLE_RATE, return_tensors="pt",
                          return_attention_mask=True)
+    prompt_ids = processor.get_prompt_ids(WHISPER_INITIAL_PROMPT, return_tensors="pt")
     with torch.inference_mode():
         output = model.generate(
             **features, task="transcribe", language="vi", do_sample=False, num_beams=1,
-            return_timestamps=True, return_segments=True,
+            prompt_ids=prompt_ids, return_timestamps=True, return_segments=True,
         )
     segments = []
     length = len(audio.samples)
@@ -313,7 +320,7 @@ _OTP_VARIANTS = {
     ("mã", "bảo", "mật"),
 }
 _RULES = (
-    ("request_otp", (("đọc",), ("gửi",), ("cung", "cấp")),
+    ("request_otp", (("đọc",), ("gửi",), ("cung", "cấp"), ("cho", "biết"), ("cho", "xin")),
      (("otp",),), 0.90),
     ("request_transfer", (("chuyển",), ("gửi",)), (("tiền",), ("khoản",)), 0.55),
 )
@@ -375,6 +382,7 @@ def _scenario_matches(segments: list[_Segment]):
 
 
 def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Evidence, ...]]:
+    """Score explicit lexical rules."""
     score = None
     evidence = []
     for clause in _clauses(segments):
@@ -421,6 +429,109 @@ def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Eviden
     return score, tuple(evidence)
 
 
+_SEMANTIC_SCENARIOS = (
+    ("request_otp", "Anh đọc giúp em mã OTP của ngân hàng vừa gửi về điện thoại."),
+    ("request_otp", "Anh ơi, cho em xin mã OTP ngân hàng vừa gửi về máy nhé."),
+    ("request_otp", "Cho em biết dãy số xác nhận trong tin nhắn để em xác minh tài khoản."),
+    ("request_otp", "Chị nói lại sáu con số vừa nhận để em hoàn tất xác thực giao dịch."),
+    ("impersonate_authority", "Tôi gọi từ cơ quan công an, anh đang liên quan đến một vụ án."),
+    ("impersonate_authority", "Tôi là cán bộ tòa án, chị phải làm theo hướng dẫn để tránh bị bắt."),
+    ("impersonate_authority", "Tôi bên cơ quan điều tra, tên anh có trong hồ sơ một vụ án."),
+    ("pressure_account", "Em bên bộ phận hỗ trợ của ngân hàng, anh làm theo ngay để tài khoản khỏi bị phong tỏa."),
+    ("request_transfer", "Anh chuyển tiền vào tài khoản này ngay, nếu chậm thì không giải quyết được."),
+    ("request_transfer", "Nộp ngay số tiền đó vào số tài khoản tôi vừa gửi, không còn thời gian."),
+)
+_BENIGN_CONTEXT = (
+    "Chào bạn, hôm nay có muốn đi chơi cùng mình không?",
+    "Hôm nay trời nắng, đường phố đông người.",
+    "Chào bạn, chúc bạn một buổi sáng tốt lành.",
+    "Ngân hàng gửi mã OTP để bạn tự nhập trong ứng dụng.",
+    "Mã OTP của ngân hàng sẽ được gửi về điện thoại đã đăng ký.",
+    "Điện thoại của tôi vừa nhận thông báo về việc xác minh tài khoản.",
+    "Tôi gọi để đặt lịch hẹn với nhân viên ngân hàng.",
+    "Không chia sẻ mã xác thực ngân hàng cho bất kỳ ai.",
+    "Tôi vừa chuyển tiền để thanh toán hóa đơn.",
+    "Tôi đọc tin tức về một vụ án đang được cơ quan công an điều tra.",
+)
+
+
+def _embed(tokenizer, model, texts):
+    import torch
+
+    with torch.inference_mode():
+        inputs = tokenizer([f"query: {text}" for text in texts], padding=True, truncation=True,
+                           max_length=128, return_tensors="pt")
+        hidden = model(**inputs).last_hidden_state
+        mask = inputs.attention_mask[..., None]
+        pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1)
+        return torch.nn.functional.normalize(pooled, dim=1)
+
+
+@cache
+def _load_embedding():
+    from transformers import AutoModel, AutoTokenizer
+
+    directory = _verified_checkpoint(
+        EMBEDDING, {"model.safetensors", "config.json", "tokenizer.json",
+                    "tokenizer_config.json", "special_tokens_map.json", "sentencepiece.bpe.model"},
+    )
+    tokenizer = AutoTokenizer.from_pretrained(directory, local_files_only=True)
+    model = AutoModel.from_pretrained(
+        directory, local_files_only=True, use_safetensors=True,
+    ).to("cpu").eval()
+    reference_texts = [text for _, text in _SEMANTIC_SCENARIOS] + list(_BENIGN_CONTEXT)
+    return tokenizer, model, _embed(tokenizer, model, reference_texts)
+
+
+def _semantic_clauses(segments: list[_Segment]):
+    for clause in _clauses(segments, keep_commas=True):
+        text = " ".join(word for word, _, _ in clause)
+        # Keep the context around commas (including statements of authority),
+        # but skip sentences with explicit warnings for the semantic scorer.
+        if len(clause) >= 3 and not _NEGATION.search(text):
+            yield text, clause
+
+
+def _score_semantic(segments: list[_Segment]) -> tuple[float, Evidence | None]:
+    candidates = list(_semantic_clauses(segments))
+    if not candidates:
+        return 0.0, None
+    texts, clauses = zip(*candidates)
+
+    with _embedding_lock:
+        tokenizer, model, references = _load_embedding()
+    similarities = _embed(tokenizer, model, texts) @ references.T
+    if not similarities.isfinite().all():
+        raise ValueError("invalid context similarities")
+    scenario_count = len(_SEMANTIC_SCENARIOS)
+    scam, scenario = similarities[:, :scenario_count].max(dim=1)
+    benign = similarities[:, scenario_count:].max(dim=1).values
+    # E5 cosines tend to be high even for unrelated text. Require the scam
+    # example to be closer than benign examples before giving it weight.
+    margins = (scam - benign).masked_fill(scam < 0.88, 0.0)
+    best = int(margins.argmax())
+    score = min(0.95, max(0.0, (float(margins[best]) - 0.01) / 0.023))
+    if score == 0.0:
+        return score, None
+    code = _SEMANTIC_SCENARIOS[int(scenario[best])][0]
+    clause = clauses[best]
+    return score, Evidence(code, clause[0][1].start_s, clause[-1][2].end_s)
+
+
+def _score_hybrid_context(segments: list[_Segment]) -> tuple[float | None, tuple[Evidence, ...]]:
+    lexical, evidence = _score_context(segments)
+    if lexical is None:
+        return None, evidence
+    try:
+        semantic, match = _score_semantic(segments)
+    except Exception:
+        LOG.exception("Semantic context inference failed; using lexical rules")
+        return lexical, evidence
+    if match is not None and semantic > lexical and match not in evidence:
+        evidence += (match,)
+    return max(lexical, semantic), evidence
+
+
 def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None) -> VoiceResult:
     """Analyze a WAV locally. Raise ValueError for malformed or unsupported media."""
     if source_sample_rate_hz is not None and (
@@ -441,7 +552,7 @@ def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None)
             branches["voice"] = "model_unavailable"
     if audio.speech_samples >= SAMPLE_RATE // 2:
         try:
-            context, evidence = _score_context(_transcribe(audio))
+            context, evidence = _score_hybrid_context(_transcribe(audio))
             if context is not None:
                 branches["context"] = "ok"
         except Exception:

@@ -100,6 +100,7 @@ class VoiceDetectorTest(unittest.TestCase):
         for text, score, codes in cases:
             with self.subTest(text=text), \
                  patch.object(vd, "_score_acoustic", return_value=(0.42, (0, 1.5))), \
+                 patch.object(vd, "_score_semantic", return_value=(0.0, None)), \
                  patch.object(vd, "_transcribe", return_value=[vd._Segment(text, 0, 1.5)]):
                 result = vd.analyze_voice(wav, source_sample_rate_hz=8000)
                 self.assertEqual(result.voice_fake_score, 0.42)
@@ -162,6 +163,8 @@ class VoiceDetectorTest(unittest.TestCase):
         self.assertEqual(segments, [vd._Segment("Xin chào", 0, 1),
                                     vd._Segment("Đọc mã OTP", 6, 7)])
         self.assertEqual(model.generate.call_args.kwargs["language"], "vi")
+        processor.get_prompt_ids.assert_called_once_with(vd.WHISPER_INITIAL_PROMPT, return_tensors="pt")
+        self.assertIs(model.generate.call_args.kwargs["prompt_ids"], processor.get_prompt_ids.return_value)
         self.assertTrue(model.generate.call_args.kwargs["return_timestamps"])
         self.assertEqual(vd._score_context(segments),
                          (0.9, (vd.Evidence("request_otp", 6, 7),)))
@@ -170,15 +173,16 @@ class VoiceDetectorTest(unittest.TestCase):
         for length, offsets in ((64_599, [0]), (64_600, [0]), (64_601, [0, 1]),
                                 (96_901, [0, 32_300, 32_301])):
             with self.subTest(length=length):
-                samples = np.arange(length, dtype=np.float32)
+                samples = np.arange(length, dtype=np.float32) + 1
                 audio = vd._Audio(np.empty(0, dtype=np.float32), samples, (),
                                   length, 16_000, length)
                 model_offsets = []
 
                 def model(window):
                     self.assertEqual(window.shape, (1, 64_600))
-                    model_offsets.append(int(window[0, 0]))
+                    model_offsets.append(int(window[0, 0]) - 1)
                     if length == 64_599:
+                        self.assertEqual(window[0, -2], 64_599)
                         self.assertEqual(window[0, -1], 0)
                     return None, torch.tensor([[8.0, 0.0] if len(model_offsets) == 1
                                                else [0.0, 8.0]])
@@ -186,7 +190,7 @@ class VoiceDetectorTest(unittest.TestCase):
                 with patch.object(vd, "_load_acoustic", return_value=model):
                     score, interval = vd._score_acoustic(audio)
                 margin = 8.0 if len(offsets) == 1 else -8.0
-                expected = 1 / (1 + np.exp(-(margin - 5.30) / 2))
+                expected = 1 / (1 + np.exp(-(margin - vd.ACOUSTIC_MARGIN_OFFSET) / vd.ACOUSTIC_TEMPERATURE))
                 self.assertAlmostEqual(score, expected)
                 self.assertEqual(model_offsets, offsets)
                 self.assertEqual(interval, (0, min(length, 64_600) / 16_000))
@@ -197,6 +201,7 @@ class VoiceDetectorTest(unittest.TestCase):
 
         with patch.object(vd, "_load_acoustic", return_value=bad_logits), \
              patch.object(vd, "_transcribe", return_value=[vd._Segment("Đọc mã OTP", 0, 1)]), \
+             patch.object(vd, "_load_embedding", side_effect=FileNotFoundError), \
              self.assertLogs(vd.LOG, level="ERROR"):
             result = vd.analyze_voice(pcm_wav(tone(1.5)))
         self.assertEqual(result.status, "analyzed")
@@ -222,7 +227,7 @@ import time
 from unittest.mock import patch
 
 import torch
-from src.voice_detector import analyze_voice
+from src.voice_detector import _Segment, _score_context, _score_hybrid_context, analyze_voice
 
 torch.set_num_threads(2)
 torch.set_num_interop_threads(1)
@@ -240,6 +245,14 @@ with patch.object(socket.socket, 'connect', side_effect=AssertionError('network 
     real = analyze_voice(Path(sys.argv[2]).read_bytes())
     assert real.branches == {'voice': 'ok', 'context': 'ok'}, real.branches
     assert real.voice_fake_score < 0.70, real.voice_fake_score
+    assert real.scam_intent_score >= 0.70, real
+    paraphrase = [_Segment('Chị nói lại dãy số trong SMS để bên em hoàn tất xác nhận nhé', 2, 4)]
+    assert _score_context(paraphrase)[0] == 0
+    score, evidence = _score_hybrid_context(paraphrase)
+    assert score >= 0.70 and evidence[0].rule == 'request_otp', (score, evidence)
+    for warning in ('Đừng', 'Không được', 'Tuyệt đối không'):
+        negated = [_Segment(f'{warning} đọc mã OTP vừa nhận', 0, 2)]
+        assert _score_hybrid_context(negated) == (0, ())
 print(json.dumps(dict(duration_s=result.duration_s, cold_s=times[0], warm_s=times[1:],
                       peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                       reason_codes=result.reason_codes, real_acoustic=real.voice_fake_score)))

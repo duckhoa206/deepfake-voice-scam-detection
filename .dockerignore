@@ -18,6 +18,10 @@ models/checkpoints/*
 !models/checkpoints/openai/whisper-base/
 !models/checkpoints/openai/whisper-base/*/
 !models/checkpoints/openai/whisper-base/*/*
+!models/checkpoints/intfloat/
+!models/checkpoints/intfloat/multilingual-e5-small/
+!models/checkpoints/intfloat/multilingual-e5-small/*/
+!models/checkpoints/intfloat/multilingual-e5-small/*/*
 !models/checkpoints/dima806/
 !models/checkpoints/dima806/deepfake_vs_real_image_detection/
 !models/checkpoints/dima806/deepfake_vs_real_image_detection/*/
