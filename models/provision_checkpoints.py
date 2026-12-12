@@ -15,8 +15,6 @@ MODELS_DIR = Path(__file__).resolve().parent
 FACE = "dima806/deepfake_vs_real_image_detection"
 AASIST = "clovaai/aasist"
 WHISPER = "openai/whisper-base"
-VI_PROBE = "vi_whisper_probe.joblib"
-SCAM_TEXT_PROBE = "vi_scam_text_probe.joblib"
 AASIST_PATHS = {
     "AASIST-L.conf": "config/AASIST-L.conf",
     "AASIST-L.pth": "models/weights/AASIST-L.pth",
@@ -69,24 +67,20 @@ def provision():
     for filename in ("face-checkpoint.json", "voice-checkpoints.json"):
         manifests.update(json.loads((MODELS_DIR / filename).read_text(encoding="utf-8")))
 
-    for name in (VI_PROBE, SCAM_TEXT_PROBE):
-        probe = manifests.pop(name, {})
-        if probe.get("sha256"):
-            if not matches(MODELS_DIR / "checkpoints" / name, probe["sha256"]):
-                raise RuntimeError(f"Missing or invalid bundled checkpoint: {name}")
-            print(f"Verified local checkpoint {name}")
-    probe = manifests.pop(VI_PROBE, None)
-    if probe is not None:
-        if not matches(MODELS_DIR / "checkpoints" / VI_PROBE, probe["sha256"]):
-            raise RuntimeError(f"Missing or invalid bundled checkpoint: {VI_PROBE}")
-        print(f"Verified bundled checkpoint {VI_PROBE}")
-
     for repo, spec in manifests.items():
+        checksums = spec["sha256"]
+        if isinstance(checksums, str):
+            # Bundled artifacts have one checksum. Remote snapshots have a checksum per file.
+            if not matches(MODELS_DIR / "checkpoints" / repo, checksums):
+                raise RuntimeError(f"Missing or invalid bundled checkpoint: {repo}")
+            print(f"Verified bundled checkpoint {repo}")
+            continue
+
         revision = spec["revision"]
         checkpoint = MODELS_DIR / "checkpoints" / repo / revision
         checkpoint.mkdir(parents=True, exist_ok=True)
         try:
-            for name, expected in spec["sha256"].items():
+            for name, expected in checksums.items():
                 install_file(checkpoint / name, expected, sources(repo, revision, name))
         except RuntimeError as error:
             if repo != WHISPER:

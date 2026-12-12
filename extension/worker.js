@@ -50,17 +50,21 @@ async function notify(type) {
 async function dispatch(message, sender) {
   const current = await session();
   const fromOffscreen = sender.url === chrome.runtime.getURL("offscreen.html");
-  const fromPopup = sender.url === chrome.runtime.getURL("popup.html");
+  const fromPanel = sender.url === chrome.runtime.getURL("sidepanel.html");
   const fromMeet = sender.tab?.id === current?.tabId
     && meetRoom(sender.url) === current?.room && Boolean(current);
-  if (message.action === "status" && fromPopup) return { session: current };
-  if (message.action === "start" && fromPopup) {
+  if (message.action === "start" && fromPanel) {
     const tab = await chrome.tabs.get(message.tabId);
     const room = meetRoom(tab.url);
+    if (!tab.url) throw new Error("Bấm biểu tượng AI-Scam ngay trên tab Meet này để cấp quyền.");
     if (!tab.active || !room || current) throw new Error("Hãy mở đúng tab Meet và dừng phiên bảo vệ trước đó.");
     const settings = { ...defaults, ...(await chrome.storage.local.get("settings")).settings };
     if (!settings.audio && !settings.video) throw new Error("Hãy bật ít nhất một loại phân tích trong phần quản lý.");
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["meet.js"] });
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["meet.js"] });
+    } catch {
+      throw new Error("Bấm biểu tượng AI-Scam ngay trên tab Meet này để cấp quyền.");
+    }
     const tabStatus = await chrome.tabs.sendMessage(tab.id, { action: "inspect" });
     if (!tabStatus?.inCall) throw new Error("Hãy tham gia cuộc gọi Meet trước khi bật bảo vệ.");
 
@@ -83,17 +87,17 @@ async function dispatch(message, sender) {
       if (!ready?.ok) throw new Error("Không mở được âm thanh từ tab Meet.");
       await chrome.action.setBadgeText({ tabId: tab.id, text: "ON" });
       await chrome.tabs.sendMessage(tab.id, { action: "arm", id: record.id, room, video: settings.video });
-      return { picking: settings.video };
+      return {};
     } catch (error) {
       await closeSession(record);
       throw error;
     }
   }
-  if (message.action === "pick" && fromPopup && current?.tabId === message.tabId && current.video) {
+  if (message.action === "pick" && fromPanel && current?.tabId === message.tabId && current.video) {
     await chrome.tabs.sendMessage(current.tabId, { action: "pick", id: current.id });
     return {};
   }
-  if (current && ((fromPopup && message.action === "stop" && message.tabId === current.tabId)
+  if (current && ((fromPanel && message.action === "stop" && message.tabId === current.tabId)
       || ((fromMeet || fromOffscreen) && message.action === "ended" && message.id === current.id))) {
     await closeSession(current);
     return {};
@@ -111,14 +115,18 @@ async function dispatch(message, sender) {
   if (fromOffscreen && ["audioLevel", "audioSample", "audioEnded"].includes(message.action)) {
     const audio = current.channels.audio;
     if (message.action === "audioLevel") {
-      audio.rms = message.rms;
+      audio.levelDb = message.levelDb;
+      audio.capturePhase = message.capturePhase;
+      audio.durationMs = message.durationMs;
+      audio.waiting = message.waiting;
       audio.lastInput = Date.now();
     } else if (message.action === "audioSample") {
       audio.captured = (audio.captured ?? 0) + 1;
       audio.dropped = (audio.dropped ?? 0) + Number(message.dropped);
     } else {
       audio.phase = "ended";
-      audio.rms = 0;
+      audio.levelDb = 0;
+      audio.waiting = false;
     }
     await chrome.storage.session.set({ session: current });
   }
@@ -143,10 +151,11 @@ async function dispatch(message, sender) {
           channel.contextAudio = message.contextAudio;
         }
         if (message.segment) {
-          const { segment, sampledAt, sentAt, receivedAt, voiceScore, contextScore } = message;
+          const { segment, sampledAt, sentAt, receivedAt, voiceScore, contextScore, startMs, endMs, utterance } = message;
           channel.segments = [{
             segment, sampledAt, processingMs: receivedAt && sentAt ? receivedAt - sentAt : null,
-            phase, voiceScore, contextScore,
+            phase, voiceScore, contextScore, startMs, endMs, utterance,
+            context: message.context, scamIntent: message.scamIntent,
           }, ...(channel.segments ?? [])].slice(0, 10);
         }
       }
@@ -155,7 +164,7 @@ async function dispatch(message, sender) {
       channel.analyzed += 1;
       channel.lastAnalyzed = Date.now();
     }
-    const badge = Object.values(current.channels).some(item => ["error", "model_unavailable", "busy", "ended"].includes(item.phase)) ? "!" : "ON";
+    const badge = Object.values(current.channels).some(item => ["error", "timeout", "model_unavailable", "busy", "ended"].includes(item.phase)) ? "!" : "ON";
     const badgeChanged = current.badge !== badge;
     current.badge = badge;
     await chrome.storage.session.set({ session: current });
@@ -202,28 +211,16 @@ function respond(work, reply) {
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.target !== "worker") return;
+  if (sender.url === chrome.runtime.getURL("sidepanel.html")
+      && ["settings", "clear", "test"].includes(message.action)) {
+    return respond(managePanel(message), reply);
+  }
   return respond(queueControl(() => dispatch(message, sender)), reply);
 });
 
-chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
-  if (![local, production].includes(sender.origin) || message?.app !== "ai-scam") return;
-  return respond(queueHistory(async () => {
+function managePanel(message) {
+  return queueHistory(async () => {
     switch (message.action) {
-      case "callStatus": {
-        const [current, { history = [] }] = await Promise.all([
-          session(), chrome.storage.local.get("history"),
-        ]);
-        return {
-          call: current?.channels ? { channels: current.channels, localApi: current.localApi } : null,
-          history: recent(history),
-        };
-      }
-      case "read": {
-        const { settings, history = [] } = await chrome.storage.local.get(["settings", "history"]);
-        const liveHistory = recent(history);
-        if (liveHistory.length !== history.length) await chrome.storage.local.set({ history: liveHistory });
-        return { settings: { ...defaults, ...settings }, history: liveHistory };
-      }
       case "settings": {
         const { audio, video, localApi, enhanceContext = defaults.enhanceContext } = message.settings ?? {};
         if (![audio, video, localApi, enhanceContext].every(value => typeof value === "boolean")) throw new Error("Cài đặt không hợp lệ.");
@@ -249,7 +246,11 @@ chrome.runtime.onMessageExternal.addListener((message, sender, reply) => {
       default:
         throw new Error("Thao tác không được hỗ trợ.");
     }
-  }), reply);
+  });
+}
+
+chrome.action.onClicked.addListener(tab => {
+  void chrome.sidePanel.open({ windowId: tab.windowId }).catch(console.error);
 });
 
 function stopTab(tabId, url) {

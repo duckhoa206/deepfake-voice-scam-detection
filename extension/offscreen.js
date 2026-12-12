@@ -1,45 +1,14 @@
-import { evaluate } from "./policy.mjs";
+import { startSpeechCapture } from "./vad/capture.mjs";
+import { wavBase64 } from "./vad/wav.mjs";
+import { evaluate, hasScamIntent, production } from "./policy.mjs";
 
 let active;
-const sampleLifetime = 20000;
+const localRequestTimeout = 20000;
+const productionAudioRequestTimeout = 45000;
 const alertCooldown = 60000;
 
 function send(run, action, fields = {}) {
   return chrome.runtime.sendMessage({ target: "worker", id: run.id, action, ...fields });
-}
-
-async function wavBase64(samples, rate, outputRate) {
-  const context = new OfflineAudioContext(1, Math.round(samples.length * outputRate / rate), outputRate);
-  const source = context.createBufferSource();
-  source.buffer = context.createBuffer(1, samples.length, rate);
-  source.buffer.copyToChannel(samples, 0);
-  source.connect(context.destination);
-  source.start();
-  const pcm = (await context.startRendering()).getChannelData(0);
-  const wav = new ArrayBuffer(44 + pcm.length * 2);
-  const view = new DataView(wav);
-  const bytes = new Uint8Array(wav);
-  bytes.set(new TextEncoder().encode("RIFF"), 0);
-  bytes.set(new TextEncoder().encode("WAVEfmt "), 8);
-  bytes.set(new TextEncoder().encode("data"), 36);
-  view.setUint32(4, wav.byteLength - 8, true);
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, outputRate, true);
-  view.setUint32(28, outputRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  view.setUint32(40, pcm.length * 2, true);
-  pcm.forEach((sample, index) => {
-    const amplitude = Math.max(-1, Math.min(1, sample));
-    view.setInt16(44 + index * 2, amplitude * (amplitude < 0 ? 32768 : 32767), true);
-  });
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-  }
-  return btoa(binary);
 }
 
 async function processQueue(run) {
@@ -53,8 +22,14 @@ async function processQueue(run) {
       delete run.pending[kind];
       run.last = kind;
       const imageEpoch = run.imageEpoch;
+      const requestTimeout = run.api === production && kind === "audio"
+        ? productionAudioRequestTimeout : localRequestTimeout;
+      const segmentTiming = kind === "audio"
+        ? { startMs: sample.startMs, endMs: sample.endMs, utterance: sample.utterance }
+        : {};
       let httpStatus;
       let sentAt;
+      let deadline;
       try {
         const audioRate = run.enhanceContext ? 48000 : 16000;
         const payload = kind === "audio"
@@ -62,19 +37,25 @@ async function processQueue(run) {
               media_type: kind,
               audio_wav: await wavBase64(sample.samples, run.context.sampleRate, audioRate),
               ...(run.enhanceContext ? { enhance_context: true } : {}),
+              ...(run.sourceRate ? { source_sample_rate_hz: run.sourceRate } : {}),
             }
           : { media_type: kind, frames: [sample.jpeg] };
         if (signal.aborted || (kind === "audio" && run.audioEnded)) continue;
+        if (kind === "audio") segmentTiming.segment = ++run.audioSequence;
         sentAt = Date.now();
         void send(run, "analysis", { kind, phase: "sending", sentAt }).catch(console.error);
+        deadline = AbortSignal.timeout(requestTimeout);
         const response = await fetch(run.api + "/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
-          signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+          signal: AbortSignal.any([signal, deadline]),
         });
         httpStatus = response.status;
-        const result = await response.json().catch(() => ({}));
+        const result = await response.json().catch(error => {
+          if (deadline.aborted) throw error;
+          return {};
+        });
         const receivedAt = Date.now();
         if (signal.aborted) return;
         if (kind === "audio" && run.audioEnded) continue;
@@ -83,14 +64,15 @@ async function processQueue(run) {
           : response.ok && ["analyzed", "insufficient_quality"].includes(result.status) ? result.status : "error";
         await send(run, "analysis", {
           kind, phase, httpStatus, voice: result.branches?.voice, context: result.branches?.context,
-          sampledAt: sample.sampledAt, sentAt, receivedAt, segment: sample.segment,
-          contextAudio: result.context_audio, voiceScore: result.voice_signal_score ?? result.voice_fake_score, contextScore: result.scam_intent_score,
+          sampledAt: sample.sampledAt, sentAt, receivedAt, ...segmentTiming,
+          scamIntent: hasScamIntent(result),
+          contextAudio: result.context_audio, voiceScore: result.voice_fake_score, contextScore: result.scam_intent_score,
         });
         if (phase !== "analyzed") {
           delete run.scores[kind];
           continue;
         }
-        if (receivedAt - sample.sampledAt > sampleLifetime) {
+        if (receivedAt - sample.sampledAt > requestTimeout) {
           delete run.scores[kind];
           continue;
         }
@@ -104,7 +86,8 @@ async function processQueue(run) {
       } catch {
         if (!signal.aborted && !(kind === "audio" && run.audioEnded) && (kind !== "image" || imageEpoch === run.imageEpoch)) {
           delete run.scores[kind];
-          await send(run, "analysis", { kind, phase: "error", httpStatus, segment: sample.segment, sampledAt: sample.sampledAt, sentAt, receivedAt: httpStatus ? Date.now() : undefined }).catch(() => {});
+          const phase = deadline?.aborted ? "timeout" : "error";
+          await send(run, "analysis", { kind, phase, httpStatus, ...segmentTiming, sampledAt: sample.sampledAt, sentAt, receivedAt: httpStatus ? Date.now() : undefined }).catch(() => {});
         }
       }
     }
@@ -128,32 +111,50 @@ async function start(message) {
   run.stream = stream;
   const [track] = stream.getAudioTracks();
   if (!track) throw new Error("Meet tab capture has no audio track");
-  track.addEventListener("ended", () => {
+  const sourceRate = track.getSettings().sampleRate;
+  if (Number.isInteger(sourceRate) && sourceRate > 0) run.sourceRate = sourceRate;
+  function audioEnded() {
+    if (run.audioEnded) return;
     run.audioEnded = true;
     delete run.pending.audio;
     delete run.scores.audio;
     if (!run.controller.signal.aborted) void send(run, "audioEnded").catch(console.error);
-  });
+  }
+  track.addEventListener("ended", audioEnded, { once: true });
   run.context = new AudioContext();
   const source = run.context.createMediaStreamSource(stream);
   source.connect(run.context.destination);
-  await run.context.audioWorklet.addModule("audio-worklet.js");
-  run.worklet = new AudioWorkletNode(run.context, "meet-audio");
-  run.worklet.port.onmessage = ({ data }) => {
-    if (run.controller.signal.aborted || run.audioEnded) return;
-    if (!data.samples) {
-      void send(run, "audioLevel", { rms: track.muted ? 0 : data.rms }).catch(console.error);
-      return;
-    }
-    const sampledAt = Date.now();
-    void send(run, "audioSample", { dropped: Boolean(run.pending.audio) }).catch(console.error);
-    run.pending.audio = { samples: data.samples, sampledAt, segment: ++run.audioSequence };
-    void processQueue(run);
-  };
-  const silentOutput = run.context.createGain();
-  silentOutput.gain.value = 0;
-  source.connect(run.worklet).connect(silentOutput).connect(run.context.destination);
   await run.context.resume();
+  let lastMeter = 0;
+  await startSpeechCapture({
+    base: new URL("./vad/", import.meta.url), context: run.context, stream,
+    signal: run.controller.signal,
+    onError: audioEnded,
+    onData(data) {
+      if (run.controller.signal.aborted || run.audioEnded) return;
+      if (!data.samples) {
+        if (performance.now() - lastMeter >= 200) {
+          lastMeter = performance.now();
+          void send(run, "audioLevel", {
+            levelDb: track.muted ? 0 : data.levelDb,
+            capturePhase: track.muted ? "listening" : data.phase,
+            durationMs: track.muted ? 0 : data.durationMs,
+            waiting: Boolean(run.pending.audio),
+          }).catch(console.error);
+        }
+        return;
+      }
+      if (track.muted) return;
+      const sampledAt = Date.now();
+      void send(run, "audioSample", { dropped: Boolean(run.pending.audio) }).catch(console.error);
+      run.pending.audio = {
+        samples: data.samples, sampledAt, utterance: data.utterance,
+        startMs: data.endMs - data.samples.length * 1000 / run.context.sampleRate,
+        endMs: data.endMs,
+      };
+      void processQueue(run);
+    },
+  });
 }
 
 async function stop(run) {
@@ -161,7 +162,6 @@ async function stop(run) {
   active = undefined;
   run.controller.abort();
   run.pending = {};
-  run.worklet?.port.close();
   run.stream?.getTracks().forEach(track => track.stop());
   await run.context?.close();
 }

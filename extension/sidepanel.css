@@ -1,0 +1,47 @@
+:root {
+  color-scheme: dark;
+  font: 17px/1.45 system-ui, sans-serif;
+  background: #141a24;
+  color: #f5f7fa;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: inherit; overflow-wrap: anywhere; }
+header { display: flex; align-items: center; gap: 10px; padding: 16px; border-bottom: 1px solid #3a465a; }
+header img { flex: none; }
+h1 { font-size: 20px; }
+h2 { font-size: 19px; }
+h3 { font-size: 17px; }
+h1, h2, h3, p { margin: 0; }
+main { display: grid; gap: 12px; padding: 12px; }
+section { min-width: 0; padding: 14px; background: #1d2635; border: 1px solid #3a465a; border-radius: 12px; }
+section p, section ol, section ul { margin-block: 8px 0; }
+.heading, .actions { display: flex; align-items: center; gap: 8px; }
+.heading { justify-content: space-between; }
+.actions { flex-wrap: wrap; margin-top: 10px; }
+.actions:empty, .actions:not(:has(button:not([hidden]))) { margin-top: 0; }
+button, select { min-height: 44px; font: inherit; border: 1px solid #67758a; border-radius: 8px; padding: 8px 12px; background: #293649; color: inherit; }
+button { flex: 1 1 auto; cursor: pointer; }
+button:disabled { opacity: .65; cursor: default; }
+.primary { background: #f4c691; border-color: #f4c691; color: #251b11; font-weight: 700; }
+.stop { border-color: #e49491; color: #ffd0ce; }
+.tag { border-radius: 6px; padding: 2px 8px; background: #293649; font-size: 15px; }
+:focus-visible { outline: 2px solid #f4c691; outline-offset: 3px; }
+.muted, .range { color: #bfcadb; font-size: 15px; }
+#feedback, .warning { color: #ffd1a6; }
+#audio { margin-top: 12px; padding-top: 10px; border-top: 1px solid #3a465a; }
+meter { width: 100%; display: block; margin-top: 6px; height: 14px; accent-color: #8ad6b6; }
+#audio h3 { margin-top: 14px; }
+fieldset { margin: 12px 0 0; border: 1px solid #4c5a6e; border-radius: 8px; }
+legend { padding: 0 4px; color: #bfcadb; font-size: 16px; }
+.option { display: flex; align-items: center; min-height: 44px; gap: 8px; }
+input { accent-color: #f4c691; width: 16px; height: 16px; }
+select { width: 100%; }
+summary { cursor: pointer; min-height: 44px; align-content: center; font-weight: 650; }
+#segments, #history { padding: 0; list-style: none; }
+#segments li, #history li { border-top: 1px solid #3a465a; padding-block: 4px; }
+#segments .result { display: block; margin-left: 1em; font-size: 16px; font-weight: 500; }
+#segments .range { margin-left: 8px; font-variant-numeric: tabular-nums; }
+#segments .scores { padding: 0 0 8px 1em; }
+#history li { padding-block: 10px; }
+#history p { margin-top: 3px; }

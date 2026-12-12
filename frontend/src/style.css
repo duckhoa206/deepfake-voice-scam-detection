@@ -385,15 +385,6 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
 
 .stop-icon { width: .65rem; height: .65rem; border-radius: 2px; background: currentColor; }
 
-.call-information {
-  padding: 1rem .25rem .25rem;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: var(--text-body);
-}
-
-.call-information h2 { color: var(--ink); }
-.call-information p { max-width: 58ch; }
 .call-status .mic-status {
   margin-top: .8rem;
   padding: .5rem .7rem;
@@ -527,7 +518,10 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   gap: .15rem .8rem;
 }
 
-.mic-signal p { margin: .25rem 0 0; }
+.viewfinder-content .mic-signal {
+  width: min(19rem, 100%);
+  margin: 0;
+}
 
 .mic-signal meter {
   display: block;
@@ -537,7 +531,7 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
   accent-color: var(--safe);
 }
 
-.mic-receipt { color: var(--safe); font-weight: 600; }
+
 
 
 

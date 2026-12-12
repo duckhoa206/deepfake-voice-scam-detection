@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import struct
 from threading import Lock
+from time import perf_counter
 import unicodedata
 
 import numpy as np
@@ -843,8 +844,11 @@ def analyze_voice(
         type(source_sample_rate_hz) is not int or source_sample_rate_hz <= 0
     ):
         raise ValueError("invalid source sample rate")
+    started = perf_counter()
     samples, rate = _read_wav(wav_bytes)
     audio = _preprocess_samples(samples, rate)
+    preprocessing_ms = (perf_counter() - started) * 1000
+    started = perf_counter()
     source_rate = source_sample_rate_hz or audio.wav_rate
     voice = context = interval = None
     evidence = ()
@@ -856,21 +860,33 @@ def analyze_voice(
         except Exception:
             LOG.exception("AASIST-L inference failed")
             branches["voice"] = "model_unavailable"
+    acoustic_ms = (perf_counter() - started) * 1000
+    started = perf_counter()
     isolated = _isolate_context(samples, rate) if enhance_context else None
+    isolation_ms = (perf_counter() - started) * 1000
+    transcription_ms = context_ms = 0.0
     context_audio = isolated if isolated is not None else audio
     probe_result = []
     if context_audio.speech_samples >= SAMPLE_RATE // 2:
+        started = perf_counter()
         try:
             if isolated is None and audio.speech_samples >= SAMPLE_RATE:
                 segments = _transcribe(audio, probe_result=probe_result)
             else:
                 segments = _transcribe(context_audio)
+            transcription_ms = (perf_counter() - started) * 1000
+            started = perf_counter()
             context, evidence = _score_hybrid_context(segments)
+            context_ms = (perf_counter() - started) * 1000
             if context is not None:
                 branches["context"] = "ok"
         except Exception:
             LOG.exception("Whisper inference failed")
             branches["context"] = "model_unavailable"
+    LOG.info(
+        "Voice timing ms preprocess=%.1f acoustic=%.1f isolation=%.1f transcription=%.1f context=%.1f",
+        preprocessing_ms, acoustic_ms, isolation_ms, transcription_ms, context_ms,
+    )
     vi_probe_score = probe_result[0] if probe_result else None
     if vi_probe_score is not None:
         voice = (vi_probe_score if voice is None
