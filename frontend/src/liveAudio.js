@@ -1,7 +1,9 @@
+import { startSpeechCapture } from "../../extension/vad/capture.mjs";
+import { wavBase64 } from "../../extension/vad/wav.mjs";
 import { encodeAudioWav } from "./audio.js";
 import { waitForNextSample } from "./liveAnalysis.js";
 
-export const micSilenceMs = 1400;
+export const micSilenceMs = 1000;
 export const micMaxSegmentMs = 10000;
 const idleSegmentMs = 1200;
 const levelPollMs = 40;
@@ -54,7 +56,7 @@ export function createMicrophoneLevel(stream, audioContext, signal) {
 }
 
 export function hasMicrophoneSignal(decibels, active) {
-  return decibels >= (active ? -62 : -56);
+  return decibels >= (active ? -48 : -42);
 }
 
 function recordSegment(stream, signal, readLevel) {
@@ -145,20 +147,36 @@ function recordSegment(stream, signal, readLevel) {
   });
 }
 
-export async function monitorMicrophone(stream, signal, { analyze, onPhase, onResult, readLevel }) {
+export async function monitorMicrophone(stream, signal, { analyze, onPhase, onResult, readLevel, audioContext }) {
   const sourceRate = stream.getAudioTracks()[0]?.getSettings?.().sampleRate;
+  let notify;
   const capture = new AbortController();
-  const stopCapture = () => capture.abort();
+  const stopCapture = () => { capture.abort(); notify?.(); };
   signal.addEventListener("abort", stopCapture, { once: true });
   if (signal.aborted) stopCapture();
 
   let latest;
   let segmentNumber = 0;
-  let notify;
   let captureFailed = false;
   // Keep recording while the server works. Hold at most one completed
   // segment so a slow connection cannot build up a backlog of stale audio.
   const recording = (async () => {
+    if (audioContext?.state === "running" && audioContext.audioWorklet) {
+      await startSpeechCapture({
+        base: new URL("/", location.href), context: audioContext, stream, closeMic: true,
+        signal: capture.signal,
+        onData(data) {
+          if (!data.samples) return;
+          latest = { samples: data.samples, number: ++segmentNumber };
+          notify?.();
+        },
+        onError() {
+          captureFailed = true;
+          notify?.();
+        },
+      });
+      return;
+    }
     while (!capture.signal.aborted) {
       const blob = await recordSegment(stream, capture.signal, readLevel);
       if (!blob) continue;
@@ -184,12 +202,14 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
         onResult({ status: "capture_error" }, segmentNumber);
         return;
       }
-      const { blob, number } = latest;
+      const { blob, samples, number } = latest;
       latest = undefined;
 
       let audioWav;
       try {
-        audioWav = await encodeAudioWav(blob, enhanceContext ? 48000 : undefined);
+        const rate = enhanceContext ? 48000 : 16000;
+        audioWav = samples ? await wavBase64(samples, audioContext.sampleRate, rate)
+          : await encodeAudioWav(blob, rate);
       } catch {
         if (!signal.aborted) onResult({ status: "capture_error" }, number);
         return;

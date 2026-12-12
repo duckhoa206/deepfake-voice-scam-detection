@@ -12,7 +12,7 @@ Bản thử nội bộ dùng Chrome desktop 116+ và cuộc gọi Meet 1–1 có
 6. Mở lại thanh bên và xem **Tiếng từ tab Meet** khi người bên kia nói. Thanh mức âm cho biết tab đang có tín hiệu. Trong thanh bên, đối chiếu số đoạn thu, gửi, nhận phản hồi và bỏ qua, cùng trạng thái mô hình nội dung và giọng giả. Hai cảnh báo có thể xuất hiện độc lập ngay trong Meet và trong lịch sử.
 7. Nếu mục **Nội dung** báo mô hình chưa sẵn sàng, chạy `python3 models/download_whisper.py` từ gốc repo và kiểm tra script xác minh thành công checkpoint Whisper. Sau đó gửi lại một mẫu có tiếng nói. Để kiểm tra cả nhánh nhận diện theo ngữ nghĩa, xem log backend có dòng `Prewarmed embedding checkpoint` sau khi chạy `python3 models/provision_checkpoints.py` và khởi động lại backend. Nếu gặp HTTP 502, kiểm tra backend Python ở cổng 8000.
 
-Như Realtime trên web, tiện ích gửi một đoạn sau khoảng 1,4 giây không có tiếng, hoặc khi đủ 10 giây kể từ lúc bắt đầu nói. Khoảng dừng ngắn để lấy hơi vẫn nằm trong cùng một đoạn. Tiện ích bỏ qua im lặng và chỉ giữ đoạn chờ mới nhất khi máy chủ còn bận.
+Như Realtime trên web, tiện ích gửi một đoạn sau khoảng 1 giây Silero VAD không nhận ra lời nói, hoặc khi đủ 10 giây kể từ lúc bắt đầu nói. Bộ thu giữ 250 ms đầu vào trước khi nhận ra giọng. Ngưỡng mở/giữ của Silero là 0,50/0,35. Tiếng từ tab Meet dùng trực tiếp hai ngưỡng này. Tiện ích bỏ qua im lặng và chỉ giữ đoạn chờ mới nhất khi máy chủ còn bận.
 
 Phân tích tiếng trên Vercel chờ tối đa 45 giây mỗi yêu cầu. Trên Local thời hạn là 20 giây. Nếu thấy **Máy chủ phản hồi quá chậm**, mẫu đã được gửi nhưng phản hồi chưa về đúng hạn.
 
@@ -27,3 +27,5 @@ Bật **Lọc nhiễu lời nói (HarmoChrono)** trước khi bắt đầu phiê
 - Với giọng giả, phát cặp giọng thật và giọng tổng hợp nói cùng một nội dung bình thường, qua thiết bị ở đầu bên kia. Dùng người nói khác để kiểm tra lại sau khi chọn ngưỡng. Ngưỡng ban đầu 0,70 lấy theo điểm của bộ dò hiện có. Cần hiệu chuẩn trên âm thanh thực sự đi qua Meet.
 - Ghi thời gian từ lúc người bên kia nói xong phần đủ bằng chứng tới khi thẻ hiện trong Meet, tính trung vị và p95 trên ít nhất 20 lượt. Lịch sử hiển thị thời gian từ cuối đoạn thu đến lúc hiện thẻ để đối chiếu độ trễ xử lý. Ghi riêng các lượt không có cảnh báo.
 - Thử dừng bảo vệ, rời phòng, tắt backend và mô hình chưa sẵn sàng. Kiểm tra trạng thái và xác nhận phiên đã dừng không hiện cảnh báo từ kết quả trả muộn.
+
+Bộ VAD chạy trên thiết bị với Silero legacy từ gói `@ricky0123/vad-web@0.0.31` và ONNX Runtime Web `1.14.0` (WASM một luồng). Model, runtime và giấy phép nằm trong `extension/vad/`, cũng là thư mục tài nguyên tĩnh của Vite.

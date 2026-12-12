@@ -1,3 +1,5 @@
+import { startSpeechCapture } from "./vad/capture.mjs";
+import { wavBase64 } from "./vad/wav.mjs";
 import { evaluate, hasScamIntent, production } from "./policy.mjs";
 
 let active;
@@ -7,40 +9,6 @@ const alertCooldown = 60000;
 
 function send(run, action, fields = {}) {
   return chrome.runtime.sendMessage({ target: "worker", id: run.id, action, ...fields });
-}
-
-async function wavBase64(samples, rate, outputRate) {
-  const context = new OfflineAudioContext(1, Math.round(samples.length * outputRate / rate), outputRate);
-  const source = context.createBufferSource();
-  source.buffer = context.createBuffer(1, samples.length, rate);
-  source.buffer.copyToChannel(samples, 0);
-  source.connect(context.destination);
-  source.start();
-  const pcm = (await context.startRendering()).getChannelData(0);
-  const wav = new ArrayBuffer(44 + pcm.length * 2);
-  const view = new DataView(wav);
-  const bytes = new Uint8Array(wav);
-  bytes.set(new TextEncoder().encode("RIFF"), 0);
-  bytes.set(new TextEncoder().encode("WAVEfmt "), 8);
-  bytes.set(new TextEncoder().encode("data"), 36);
-  view.setUint32(4, wav.byteLength - 8, true);
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, outputRate, true);
-  view.setUint32(28, outputRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  view.setUint32(40, pcm.length * 2, true);
-  pcm.forEach((sample, index) => {
-    const amplitude = Math.max(-1, Math.min(1, sample));
-    view.setInt16(44 + index * 2, amplitude * (amplitude < 0 ? 32768 : 32767), true);
-  });
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-  }
-  return btoa(binary);
 }
 
 async function processQueue(run) {
@@ -142,36 +110,42 @@ async function start(message) {
   if (!track) throw new Error("Meet tab capture has no audio track");
   const sourceRate = track.getSettings().sampleRate;
   if (Number.isInteger(sourceRate) && sourceRate > 0) run.sourceRate = sourceRate;
-  track.addEventListener("ended", () => {
+  function audioEnded() {
+    if (run.audioEnded) return;
     run.audioEnded = true;
     delete run.pending.audio;
     delete run.scores.audio;
     if (!run.controller.signal.aborted) void send(run, "audioEnded").catch(console.error);
-  });
+  }
+  track.addEventListener("ended", audioEnded, { once: true });
   run.context = new AudioContext();
   const source = run.context.createMediaStreamSource(stream);
   source.connect(run.context.destination);
-  await run.context.audioWorklet.addModule("audio-worklet.js");
-  run.worklet = new AudioWorkletNode(run.context, "meet-audio");
-  run.worklet.port.onmessage = ({ data }) => {
-    if (run.controller.signal.aborted || run.audioEnded) return;
-    if (!data.samples) {
-      void send(run, "audioLevel", { rms: track.muted ? 0 : data.rms, audible: !track.muted && data.audible }).catch(console.error);
-      return;
-    }
-    const sampledAt = Date.now();
-    void send(run, "audioSample", { dropped: Boolean(run.pending.audio) }).catch(console.error);
-    run.pending.audio = {
-      samples: data.samples, sampledAt, segment: ++run.audioSequence,
-      startMs: data.endMs - data.samples.length * 1000 / run.context.sampleRate,
-      endMs: data.endMs,
-    };
-    void processQueue(run);
-  };
-  const silentOutput = run.context.createGain();
-  silentOutput.gain.value = 0;
-  source.connect(run.worklet).connect(silentOutput).connect(run.context.destination);
   await run.context.resume();
+  let lastMeter = 0;
+  await startSpeechCapture({
+    base: new URL("./vad/", import.meta.url), context: run.context, stream, closeMic: false,
+    signal: run.controller.signal,
+    onError: audioEnded,
+    onData(data) {
+      if (run.controller.signal.aborted || run.audioEnded) return;
+      if (!data.samples) {
+        if (performance.now() - lastMeter >= 200) {
+          lastMeter = performance.now();
+          void send(run, "audioLevel", { rms: track.muted ? 0 : data.rms, audible: !track.muted && data.audible }).catch(console.error);
+        }
+        return;
+      }
+      const sampledAt = Date.now();
+      void send(run, "audioSample", { dropped: Boolean(run.pending.audio) }).catch(console.error);
+      run.pending.audio = {
+        samples: data.samples, sampledAt, segment: ++run.audioSequence,
+        startMs: data.endMs - data.samples.length * 1000 / run.context.sampleRate,
+        endMs: data.endMs,
+      };
+      void processQueue(run);
+    },
+  });
 }
 
 async function stop(run) {
@@ -179,7 +153,6 @@ async function stop(run) {
   active = undefined;
   run.controller.abort();
   run.pending = {};
-  run.worklet?.port.close();
   run.stream?.getTracks().forEach(track => track.stop());
   await run.context?.close();
 }

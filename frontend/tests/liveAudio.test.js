@@ -136,7 +136,7 @@ test("idle audio is discarded and a half-second breath does not end a long sente
   advance(2800);
   assert.equal(stops, 1);
   decibels = -100;
-  advance(1400);
+  advance(1000);
   assert.equal(stops, 1);
   advance(40);
   assert.equal(stops, 2);

@@ -3,6 +3,7 @@
   "name": "AI-Scam cho Google Meet",
   "version": "0.1.0",
   "minimum_chrome_version": "116",
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
   "permissions": ["activeTab", "scripting", "tabCapture", "offscreen", "storage", "notifications", "sidePanel"],
   "host_permissions": ["https://deepfake-voice-scam-detection.vercel.app/*", "http://127.0.0.1/*"],
   "action": { "default_title": "Mở AI-Scam cho Google Meet", "default_icon": "shield.png" },

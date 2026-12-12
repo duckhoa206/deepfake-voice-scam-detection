@@ -266,6 +266,7 @@ export default function LiveCamera() {
     await monitorMicrophone(current.stream, current.controller.signal, {
       analyze,
       readLevel: current.readLevel,
+      audioContext: current.audioContext,
       onPhase(phase, segment) {
         if (micSession.current !== current) return;
         setMicProgress(`${micPhases[phase]} ${segment}…`);
@@ -424,7 +425,7 @@ export default function LiveCamera() {
         </section>
         <div className="call-information">
           <h2>Cách phiên kiểm tra hoạt động</h2>
-          <p id="mic-privacy">Khi bật mic, trang gửi âm thanh từ thiết bị lên máy chủ để phân tích sau {(micSilenceMs / 1000).toLocaleString("vi-VN")} giây im lặng hoặc khi đoạn thu đạt {micMaxSegmentMs / 1000} giây. Trang không lưu bản ghi, phát lại hoặc thu trực tiếp tiếng từ ứng dụng gọi.</p>
+          <p id="mic-privacy">Khi bật mic, trang gửi âm thanh từ thiết bị lên máy chủ để phân tích sau {(micSilenceMs / 1000).toLocaleString("vi-VN")} giây ngừng nói hoặc khi đoạn thu đạt {micMaxSegmentMs / 1000} giây. Trang không lưu bản ghi, phát lại hoặc thu trực tiếp tiếng từ ứng dụng gọi.</p>
           <p id="camera-privacy">Khi bật camera để phân tích, trang vừa xem trước vừa gửi từng khung hình đến máy chủ.</p>
         </div>
       </aside>
