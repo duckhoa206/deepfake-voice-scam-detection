@@ -68,10 +68,10 @@ curl --fail http://127.0.0.1:8000/api/health
 
 ## Chạy thử Xception + YuNet
 
-Từ gốc repo, dùng môi trường backend đã cài `backend/requirements.txt`.
+Từ gốc repo, dùng môi trường backend đã cài `backend/requirements.txt`. Phiên bản OpenCV dưới đây khớp với bản phát lại SWAN-DF.
 
 ```bash
-backend/.venv/bin/python -m pip install opencv-python-headless==4.12.0.88
+backend/.venv/bin/python -m pip install opencv-python-headless==5.1.0.95
 backend/.venv/bin/python models/provision_checkpoints.py --xception
 FACE_MODEL=xception OMP_NUM_THREADS=4 backend/.venv/bin/python backend/server.py --port 8011
 ```
