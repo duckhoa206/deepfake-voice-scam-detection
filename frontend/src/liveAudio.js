@@ -29,28 +29,7 @@ export function openMicrophoneMeter(signal) {
   }
 }
 
-export function createMicrophoneLevel(stream, audioContext, signal) {
-  if (!audioContext || signal.aborted) return null;
-  let input;
-  try {
-    const analyser = audioContext.createAnalyser();
-    input = audioContext.createMediaStreamSource(stream);
-    input.connect(analyser);
-    const samples = new Float32Array(analyser.fftSize);
-    signal.addEventListener("abort", () => input.disconnect(), { once: true });
-    return () => {
-      if (audioContext.state !== "running") return null;
-      analyser.getFloatTimeDomainData(samples);
-      const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
-      return 20 * Math.log10(Math.max(rms, 1e-6));
-    };
-  } catch {
-    input?.disconnect();
-    return null;
-  }
-}
-
-export async function monitorMicrophone(stream, signal, { analyze, onPhase, onResult, audioContext, onCapture = () => {} }) {
+export async function monitorMicrophone(stream, signal, { analyze, onPhase, onResult, audioContext, onCapture = () => {}, onQueue = () => {} }) {
   const sourceRate = stream.getAudioTracks()[0]?.getSettings?.().sampleRate;
   let notify;
   const capture = new AbortController();
@@ -70,15 +49,16 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
       return;
     }
     await startSpeechCapture({
-      base: new URL("/", location.href), context: audioContext, stream, closeMic: true,
+      base: new URL("/", location.href), context: audioContext, stream,
       signal: capture.signal,
       onData(data) {
         if (!data.samples) {
           onCapture(data);
           return;
         }
-        onCapture({ phase: "listening" });
-        latest = data.samples;
+        const replaced = Boolean(latest);
+        latest = data;
+        onQueue({ waiting: true, replaced });
         notify?.();
       },
       onError() {
@@ -103,8 +83,9 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
         onResult({ status: "capture_error" });
         return;
       }
-      const samples = latest;
+      const { samples, utterance } = latest;
       latest = undefined;
+      onQueue({ waiting: false });
 
       let audioWav;
       try {
@@ -131,7 +112,7 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
         result = { status: "network_error" };
       }
       if (signal.aborted) return;
-      onResult(result, number);
+      onResult(result, number, utterance);
       if (terminalMicResults.has(result.status)) return;
       if (["busy", "network_error", "timeout"].includes(result.status)) {
         await waitForNextSample(retryMs, signal);

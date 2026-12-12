@@ -8,8 +8,8 @@ let queue = Promise.resolve();
 
 async function handle(data) {
   if (data.rate) {
-    const { Segmenter } = await import("./segmenter.mjs");
-    segments = new Segmenter(data.rate, data.closeMic);
+    const { MicSegmenter } = await import("./mic-segmenter.mjs");
+    segments = new MicSegmenter(data.rate);
     session = await ort.InferenceSession.create(new URL("silero_vad_legacy.onnx", self.location.href).href,
       { executionProviders: ["wasm"] });
     h = new ort.Tensor("float32", new Float32Array(128), [2, 1, 64]);
@@ -33,9 +33,12 @@ async function handle(data) {
   c = result.cn;
   const rms = Math.sqrt(energy / data.length);
   const probability = result.output.data[0];
-  segments.push(data, probability, rms, (samples, endMs) => postMessage({ samples, endMs }, [samples.buffer]));
-  const phase = !segments.used ? "listening" : segments.qualified ? "qualified" : segments.quiet ? "pause" : "recording";
-  postMessage({ rms, audible: probability >= 0.5, phase, durationMs: (segments.closeMic ? segments.voiced : segments.used) * 1000 / segments.rate });
+  segments.push(data, probability, rms, (samples, endMs, utterance) =>
+    postMessage({ samples, endMs, utterance }, [samples.buffer]));
+  const phase = !segments.active ? "listening" : segments.quiet ? "pause" : "recording";
+  const levelDb = 20 * Math.log10(Math.max(rms, 1e-6)) - segments.noiseDb;
+  const durationMs = segments.active ? (segments.elapsed - segments.turnStart) * 1000 / segments.rate : 0;
+  postMessage({ phase, levelDb, durationMs });
 }
 
 onmessage = ({ data }) => {

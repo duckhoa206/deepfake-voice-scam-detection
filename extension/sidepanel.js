@@ -66,6 +66,7 @@ function renderSegments(sessionId, segments) {
     const format = score => Number.isFinite(score) ? score.toFixed(2) : "chưa có";
     const scores = [`Giọng giả ${format(entry.voiceScore)}`, `Lời nói ${format(entry.contextScore)}`];
     if (Number.isFinite(entry.processingMs)) scores.push(`Phản hồi ${entry.processingMs} ms`);
+    if (entry.utterance) scores.push(`Lượt nói ${entry.utterance.turn}, phần ${entry.utterance.part}`);
     row.querySelector(".scores").textContent = scores.join(" · ");
     list.prepend(row);
   }
@@ -95,13 +96,20 @@ function renderCall() {
   if (image) setText("image-status", `Hình ảnh · ${phases[image.phase] ?? ""}`);
   get("audio").hidden = !audio || audio.phase === "off";
   if (audio) {
-    get("audio-meter").value = Date.now() - (audio.lastInput ?? 0) < 1500 ? Math.min(audio.rms ?? 0, 0.05) : 0;
+    const inputActive = audio.phase !== "ended" && Date.now() - (audio.lastInput ?? 0) < 1500;
+    get("audio-meter").value = inputActive ? Math.min(100, Math.max(0, ((audio.levelDb ?? 0) - 3) * 4)) : 0;
+    const captureLabels = { listening: "Đang nghe", recording: "Đang thu giọng", pause: "Chờ người nói tiếp" };
+    const capture = inputActive ? captureLabels[audio.capturePhase] : "";
+    const duration = audio.capturePhase !== "listening" && audio.durationMs >= 1000
+      ? ` · ${Math.floor(audio.durationMs / 1000)} giây` : "";
+    setText("audio-capture", capture ? capture + duration : "");
+    get("audio-capture").hidden = !capture;
     setText("audio-status", phases[audio.phase] ?? "");
     const counters = `Thu ${audio.captured ?? 0} · Gửi ${audio.sent ?? 0} · Phản hồi ${audio.received ?? 0} · Bỏ qua ${audio.dropped ?? 0}`;
     const filter = audio.enhanceContext && audio.contextAudio
       ? audio.contextAudio === "harmochrono" ? " · Đã lọc lời nói" : " · Máy chủ dùng tiếng gốc"
       : "";
-    setText("audio-details", counters + filter);
+    setText("audio-details", counters + filter + (audio.waiting ? " · Một đoạn đang chờ gửi" : ""));
   }
   renderSegments(current?.id, audio?.segments ?? []);
   get("settings-note").hidden = !current;

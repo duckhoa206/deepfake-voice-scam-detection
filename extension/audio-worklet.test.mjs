@@ -1,48 +1,66 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Segmenter } from "./vad/segmenter.mjs";
+import { MicSegmenter } from "./vad/mic-segmenter.mjs";
 
-test("web requires five uninterrupted seconds of loud speech, excluding pre-roll", () => {
-  const detector = new Segmenter(1000, true);
+function microphone() {
+  const detector = new MicSegmenter(1000);
   const clips = [];
-  const feed = (ms, score, db) => {
-    const amplitude = 10 ** (db / 20);
-    detector.push(new Float32Array(ms).fill(amplitude), score, amplitude,
-      (samples, end) => clips.push({ samples, end }));
-  };
-  feed(10000, 0.2, -20);
-  feed(4900, 0.8, -35);
-  feed(1000, 0.1, -60);
-  feed(3000, 0.8, -35);
-  feed(500, 0.8, -39);
-  feed(2000, 0.8, -35);
-  feed(1000, 0.2, -20);
-  assert.equal(detector.voiced, 0);
-  feed(4999, 0.65, -38);
-  assert.equal(detector.qualified, false);
-  feed(1, 0.65, -38);
-  assert.equal(detector.qualified, true);
-  feed(300, 0.4, -47);
-  feed(999, 0.1, -60);
+  function feed(count, probability, db) {
+    const rms = 10 ** (db / 20);
+    for (let i = 0; i < count; i++) {
+      detector.push(new Float32Array(96).fill(rms), probability, rms,
+        (samples, end, utterance) => clips.push({ samples, end, ...utterance }));
+    }
+  }
+  return { detector, clips, feed };
+}
+
+test("mic adapts to loud steady noise and joins speech across a hesitation", () => {
+  const { detector, clips, feed } = microphone();
+  feed(80, 0.1, -35);
+  assert.equal(detector.noiseDb, -35);
+  feed(1, 0.9, -23);
+  feed(8, 0.1, -35);
+  assert.equal(detector.active, false);
+  feed(4, 0.85, -23);
+  assert(detector.active);
+  feed(8, 0.1, -35);
   assert.equal(clips.length, 0);
-  feed(1, 0.1, -60);
+  feed(4, 0.75, -29);
+  feed(12, 0.1, -35);
+  assert.equal(clips.length, 0);
+  feed(1, 0.1, -35);
   assert.equal(clips.length, 1);
-  assert.equal(clips[0].samples.length, 6550);
-  assert.equal(clips[0].samples[250], Math.fround(10 ** (-38 / 20)));
-  assert.equal(detector.qualified, false);
+  assert.equal(clips[0].samples.length, 3034);
+  assert.equal(clips[0].samples[250], Math.fround(10 ** (-23 / 20)));
 });
 
-test("speech past the web cap must qualify again", () => {
-  const detector = new Segmenter(1000, true);
-  const lengths = [];
-  detector.push(new Float32Array(14200), 0.9, 0.1, pcm => lengths.push(pcm.length));
-  detector.push(new Float32Array(1000), 0.1, 0, pcm => lengths.push(pcm.length));
-  assert.deepEqual(lengths, [10000]);
+test("mic accepts a short phrase and discards brief isolated sounds", () => {
+  const { clips, feed } = microphone();
+  feed(3, 0.8, -25);
+  feed(13, 0.1, -50);
+  assert.equal(clips.length, 0);
+  feed(7, 0.8, -25);
+  feed(13, 0.1, -50);
+  assert.equal(clips.length, 1);
 });
-test("Meet accepts soft speech and preserves samples across the cap", () => {
-  const detector = new Segmenter(1000, false);
-  const lengths = [];
-  for (let i = 0; i < 110; i++) detector.push(new Float32Array(96), 0.8, 0.001, pcm => lengths.push(pcm.length));
-  detector.push(new Float32Array(1100), 0.1, 0.001, pcm => lengths.push(pcm.length));
-  assert.deepEqual(lengths, [10000, 1560]);
+
+test("long mic speech prefers a pause and keeps both parts under one turn", () => {
+  const { clips, feed } = microphone();
+  feed(130, 0.9, -25);
+  feed(5, 0.1, -50);
+  feed(20, 0.8, -23);
+  feed(13, 0.1, -50);
+  assert.deepEqual(clips.map(({ turn, part }) => [turn, part]), [[1, 1], [1, 2]]);
+  assert.equal(clips[0].samples.length, 135 * 96);
+});
+
+test("forced mic cuts carry half a second of original PCM without a gap", () => {
+  const { clips, feed } = microphone();
+  feed(221, 0.9, -25);
+  feed(13, 0.1, -50);
+  assert.deepEqual(clips.map(({ turn, part }) => [turn, part]), [[1, 1], [1, 2]]);
+  assert.equal(clips[0].samples.length, 20000);
+  assert.equal(clips[1].samples.length, (221 + 13) * 96 - 19500);
+  assert.deepEqual(clips[0].samples.slice(-500), clips[1].samples.slice(0, 500));
 });

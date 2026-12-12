@@ -24,7 +24,9 @@ async function processQueue(run) {
       const imageEpoch = run.imageEpoch;
       const requestTimeout = run.api === production && kind === "audio"
         ? productionAudioRequestTimeout : localRequestTimeout;
-      const segmentTiming = kind === "audio" ? { segment: sample.segment, startMs: sample.startMs, endMs: sample.endMs } : {};
+      const segmentTiming = kind === "audio"
+        ? { startMs: sample.startMs, endMs: sample.endMs, utterance: sample.utterance }
+        : {};
       let httpStatus;
       let sentAt;
       let deadline;
@@ -39,6 +41,7 @@ async function processQueue(run) {
             }
           : { media_type: kind, frames: [sample.jpeg] };
         if (signal.aborted || (kind === "audio" && run.audioEnded)) continue;
+        if (kind === "audio") segmentTiming.segment = ++run.audioSequence;
         sentAt = Date.now();
         void send(run, "analysis", { kind, phase: "sending", sentAt }).catch(console.error);
         deadline = AbortSignal.timeout(requestTimeout);
@@ -124,7 +127,7 @@ async function start(message) {
   await run.context.resume();
   let lastMeter = 0;
   await startSpeechCapture({
-    base: new URL("./vad/", import.meta.url), context: run.context, stream, closeMic: false,
+    base: new URL("./vad/", import.meta.url), context: run.context, stream,
     signal: run.controller.signal,
     onError: audioEnded,
     onData(data) {
@@ -132,14 +135,20 @@ async function start(message) {
       if (!data.samples) {
         if (performance.now() - lastMeter >= 200) {
           lastMeter = performance.now();
-          void send(run, "audioLevel", { rms: track.muted ? 0 : data.rms, audible: !track.muted && data.audible }).catch(console.error);
+          void send(run, "audioLevel", {
+            levelDb: track.muted ? 0 : data.levelDb,
+            capturePhase: track.muted ? "listening" : data.phase,
+            durationMs: track.muted ? 0 : data.durationMs,
+            waiting: Boolean(run.pending.audio),
+          }).catch(console.error);
         }
         return;
       }
+      if (track.muted) return;
       const sampledAt = Date.now();
       void send(run, "audioSample", { dropped: Boolean(run.pending.audio) }).catch(console.error);
       run.pending.audio = {
-        samples: data.samples, sampledAt, segment: ++run.audioSequence,
+        samples: data.samples, sampledAt, utterance: data.utterance,
         startMs: data.endMs - data.samples.length * 1000 / run.context.sampleRate,
         endMs: data.endMs,
       };

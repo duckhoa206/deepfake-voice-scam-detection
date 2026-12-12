@@ -1,4 +1,4 @@
-export async function startSpeechCapture({ base, context, stream, closeMic, signal, onData, onError }) {
+export async function startSpeechCapture({ base, context, stream, signal, onData, onError }) {
   signal.throwIfAborted();
   const worker = new Worker(new URL("speech-worker.js", base));
   let source, node;
@@ -26,7 +26,7 @@ export async function startSpeechCapture({ base, context, stream, closeMic, sign
     else onData(data);
   };
   try {
-    worker.postMessage({ rate: context.sampleRate, closeMic });
+    worker.postMessage({ rate: context.sampleRate });
     await Promise.all([initialized, context.audioWorklet.addModule(new URL("frame-worklet.js", base))]);
     signal.throwIfAborted();
     node = new AudioWorkletNode(context, "speech-frames", {numberOfOutputs: 0});

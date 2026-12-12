@@ -115,15 +115,18 @@ async function dispatch(message, sender) {
   if (fromOffscreen && ["audioLevel", "audioSample", "audioEnded"].includes(message.action)) {
     const audio = current.channels.audio;
     if (message.action === "audioLevel") {
-      audio.rms = message.rms;
+      audio.levelDb = message.levelDb;
+      audio.capturePhase = message.capturePhase;
+      audio.durationMs = message.durationMs;
+      audio.waiting = message.waiting;
       audio.lastInput = Date.now();
-      if (message.audible) audio.lastAudible = audio.lastInput;
     } else if (message.action === "audioSample") {
       audio.captured = (audio.captured ?? 0) + 1;
       audio.dropped = (audio.dropped ?? 0) + Number(message.dropped);
     } else {
       audio.phase = "ended";
-      audio.rms = 0;
+      audio.levelDb = 0;
+      audio.waiting = false;
     }
     await chrome.storage.session.set({ session: current });
   }
@@ -148,10 +151,10 @@ async function dispatch(message, sender) {
           channel.contextAudio = message.contextAudio;
         }
         if (message.segment) {
-          const { segment, sampledAt, sentAt, receivedAt, voiceScore, contextScore, startMs, endMs } = message;
+          const { segment, sampledAt, sentAt, receivedAt, voiceScore, contextScore, startMs, endMs, utterance } = message;
           channel.segments = [{
             segment, sampledAt, processingMs: receivedAt && sentAt ? receivedAt - sentAt : null,
-            phase, voiceScore, contextScore, startMs, endMs,
+            phase, voiceScore, contextScore, startMs, endMs, utterance,
             context: message.context, scamIntent: message.scamIntent,
           }, ...(channel.segments ?? [])].slice(0, 10);
         }

@@ -3,7 +3,7 @@ import AnalysisDetails, { describeReason } from "./AnalysisDetails";
 import MicSignal from "./MicSignal";
 import { createLiveAnalysisQueue } from "./liveAnalysis";
 import {
-  createMicrophoneLevel, monitorMicrophone, openMicrophoneMeter,
+  monitorMicrophone, openMicrophoneMeter,
   terminalMicResults,
 } from "./liveAudio";
 import { monitorCamera, terminalCameraResults } from "./liveVideo";
@@ -69,6 +69,7 @@ export default function LiveCamera() {
   const micSession = useRef(null);
   const historySequence = useRef(0);
   const frameSequence = useRef(0);
+  const lastMicTurn = useRef(0);
 
   const [camera, setCamera] = useState("off");
   const [mic, setMic] = useState("off");
@@ -76,6 +77,7 @@ export default function LiveCamera() {
   const [cameraResult, setCameraResult] = useState(null);
   const [micStatus, setMicStatus] = useState("");
   const [micProgress, setMicProgress] = useState("");
+  const [micQueue, setMicQueue] = useState({ waiting: false, skipped: 0 });
   const [micCapture, setMicCapture] = useState({ phase: "unavailable" });
   const [audioResult, setAudioResult] = useState(null);
   const [analyze] = useState(createLiveAnalysisQueue);
@@ -181,6 +183,7 @@ export default function LiveCamera() {
     setAudioResult(null);
     setMicCapture({ phase: "unavailable" });
     setMicProgress("");
+    setMicQueue({ waiting: false, skipped: 0 });
     setMicStatus(message);
   }
 
@@ -238,6 +241,7 @@ export default function LiveCamera() {
     }
     const current = { controller: new AbortController(), high: false };
     current.audioContext = openMicrophoneMeter(current.controller.signal);
+    const turnOffset = lastMicTurn.current;
     micSession.current = current;
     setMic("opening");
     setAudioResult(null);
@@ -260,7 +264,6 @@ export default function LiveCamera() {
       return;
     }
 
-    current.readLevel = createMicrophoneLevel(current.stream, current.audioContext, current.controller.signal);
     setMic("on");
     setMicStatus("");
     await monitorMicrophone(current.stream, current.controller.signal, {
@@ -269,17 +272,23 @@ export default function LiveCamera() {
       onCapture(state) {
         if (micSession.current === current) setMicCapture(state);
       },
+      onQueue({ waiting, replaced }) {
+        if (micSession.current !== current) return;
+        setMicQueue(previous => ({ waiting, skipped: previous.skipped + Number(Boolean(replaced)) }));
+      },
       onPhase(phase, segment) {
         if (micSession.current !== current) return;
         setMicProgress(`${micPhases[phase]} ${segment}…`);
       },
-      onResult(result, segment) {
+      onResult(result, segment, utterance) {
         if (micSession.current !== current) return;
+        const turn = utterance && { ...utterance, turn: turnOffset + utterance.turn };
+        if (turn) lastMicTurn.current = turn.turn;
         setMicProgress("");
         if (!noServerResult.has(result.status)) {
-          rememberResult("mic", segment, result);
+          rememberResult("mic", segment, { ...result, utterance: turn });
         }
-        setAudioResult({ ...result, segment });
+        setAudioResult({ ...result, segment, utterance: turn });
         if (terminalMicResults.has(result.status)) {
           stopMic(micMessages[result.status]);
           return;
@@ -323,7 +332,7 @@ export default function LiveCamera() {
         <div className="viewfinder" data-camera={cameraOn}>
           <video ref={video} muted playsInline aria-label="Hình ảnh camera trực tiếp" />
           {!cameraOn && micOn && <div className="viewfinder-content">
-            <MicSignal readLevel={micSession.current?.readLevel} capture={micCapture} />
+            <MicSignal capture={micCapture} />
           </div>}
           {!cameraOn && !micOn && <div className="viewfinder-content">
             <span className="preview-symbol" aria-hidden="true"><span className="camera-icon" /></span>
@@ -360,7 +369,7 @@ export default function LiveCamera() {
             <span className="stop-icon" aria-hidden="true" />Dừng kiểm tra
           </button>
         </div>
-        {micOn && cameraOn && <MicSignal readLevel={micSession.current?.readLevel} capture={micCapture} />}
+        {micOn && cameraOn && <MicSignal capture={micCapture} />}
         <div className="call-status">
           <div role="status" aria-atomic="true">
             {camera === "opening" && <p>Đang chờ quyền sử dụng camera…</p>}
@@ -376,8 +385,13 @@ export default function LiveCamera() {
           <h2 id="live-results-heading">Kết quả</h2>
           {!cameraOn && !(micOn && (audioResult || micProgress)) && <p>Chưa có kết quả.</p>}
           {micOn && micProgress && <p role="status">{micProgress}</p>}
+          {micOn && (micQueue.waiting || micQueue.skipped > 0) && <p role="status">
+            {micQueue.waiting && "Một đoạn đang chờ gửi. "}
+            {micQueue.skipped > 0 && `Đã bỏ qua ${micQueue.skipped} đoạn chờ.`}
+          </p>}
           {micOn && audioResult && <div>
             <h3>Đoạn âm thanh {audioResult.segment}</h3>
+            {audioResult.utterance && <p>Lượt nói {audioResult.utterance.turn} · Phần {audioResult.utterance.part}</p>}
             <p>{riskLabels[audioResult.risk] ?? micMessages[audioResult.status]}</p>
             {(audioResult.status === "analyzed" || audioResult.branches) && <AnalysisDetails result={audioResult} />}
           </div>}
@@ -395,7 +409,9 @@ export default function LiveCamera() {
                 const row = <>
                   <strong>{source === "mic" ? "Đoạn âm thanh" : "Khung hình"} {number}</strong>
                   <time dateTime={time.toISOString()}>{resultTime.format(time)}</time>
-                  <span>{resultLabel(source, result)}</span>
+                  <span>{resultLabel(source, result)}
+                    {result.utterance && ` · Lượt nói ${result.utterance.turn}, phần ${result.utterance.part}`}
+                  </span>
                 </>;
                 return <li key={id}>
                   {source === "mic" && (result.status === "analyzed" || result.branches) ? (
