@@ -212,7 +212,7 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
       if (signal.aborted) return;
       onResult(result, number);
       if (terminalMicResults.has(result.status)) return;
-      if (result.status === "busy" || result.status === "network_error") {
+      if (["busy", "network_error", "timeout"].includes(result.status)) {
         await waitForNextSample(retryMs, signal);
         retryMs = Math.min(retryMs * 2, maxRetryMs);
       } else {

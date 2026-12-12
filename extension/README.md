@@ -14,6 +14,8 @@ Bản thử nội bộ dùng Chrome desktop 116+ và cuộc gọi Meet 1–1 có
 
 Như Realtime trên web, tiện ích gửi một đoạn sau khoảng 1,4 giây không có tiếng, hoặc khi đủ 10 giây kể từ lúc bắt đầu nói. Khoảng dừng ngắn để lấy hơi vẫn nằm trong cùng một đoạn. Tiện ích bỏ qua im lặng và chỉ giữ đoạn chờ mới nhất khi máy chủ còn bận.
 
+Phân tích tiếng trên Vercel chờ tối đa 45 giây mỗi yêu cầu. Trên Local thời hạn là 20 giây. Nếu thấy **Máy chủ phản hồi quá chậm**, mẫu đã được gửi nhưng phản hồi chưa về đúng hạn.
+
 Mở thanh bên để xem tối đa 10 đoạn gần nhất, khoảng thời gian tính từ lúc bắt đầu thu và kết quả của nhánh lời nói. Mở từng đoạn để xem điểm từng nhánh và thời gian phản hồi. Chỉ các cảnh báo đi vào **Lịch sử cảnh báo**. Meet và Realtime cùng dùng model trên máy chủ đã chọn. Điểm giọng hiển thị và cảnh báo giọng tổng hợp dùng `voice_fake_score` sau khi backend điều chỉnh theo ngữ cảnh.
 
 Bật **Lọc nhiễu lời nói (HarmoChrono)** trước khi bắt đầu phiên nếu backend đã cài bộ lọc theo [hướng dẫn HarmoChrono](../backend/api/README.md#thử-harmochrono-với-mic-trực-tiếp-hoặc-meet). Tiện ích gửi WAV 48 kHz để backend lọc trước Whisper. Nhánh AASIST-L dùng tiếng gốc. Kiểm tra mục **Lọc nhiễu** trong chi tiết âm thanh để biết backend đã lọc hay dùng tiếng gốc.

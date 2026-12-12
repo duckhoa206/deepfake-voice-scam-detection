@@ -14,6 +14,7 @@ const micMessages = {
   uncertain: "Chưa thể kết luận về đoạn âm thanh vừa phân tích.",
   insufficient_quality: "Âm thanh chưa đủ rõ để đánh giá. Hãy nói gần mic hơn hoặc giảm tiếng ồn.",
   network_error: "Chưa kết nối được với máy chủ. Trang sẽ tự thử lại khi mic còn bật.",
+  timeout: "Máy chủ phản hồi quá chậm. Trang sẽ thử lại với đoạn mới khi mic còn bật.",
   model_unavailable: "Mô hình âm thanh chưa sẵn sàng. Mic đã tắt và ngừng gửi âm thanh.",
   unsupported: "Tuyến phân tích âm thanh chưa khả dụng. Mic đã tắt.",
   invalid_media: "Máy chủ từ chối định dạng âm thanh. Mic đã tắt.",
@@ -32,7 +33,9 @@ const cameraMessages = {
   payload_too_large: "Khung hình vượt giới hạn máy chủ.",
   busy: "Máy chủ đang bận. Trang sẽ thử lại.",
   network_error: "Chưa kết nối được để phân tích hình ảnh. Trang sẽ thử lại.",
+  timeout: "Máy chủ phản hồi quá chậm. Trang sẽ thử lại với khung hình mới.",
 };
+const noServerResult = new Set(["network_error", "timeout", "capture_error"]);
 const riskLabels = { low: "Nghi vấn thấp", uncertain: "Chưa thể kết luận", high: "Nghi vấn cao" };
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 const resultTime = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -139,7 +142,7 @@ export default function LiveCamera() {
     void monitorCamera(video.current, controller.signal, analyze, result => {
       if (controller.signal.aborted) return;
       setCameraResult(result);
-      if (result.status !== "network_error") rememberResult("camera", ++frameSequence.current, result);
+      if (!noServerResult.has(result.status)) rememberResult("camera", ++frameSequence.current, result);
       if (result.status !== "analyzed") return;
       if (result.risk === "high" && !wasHigh) {
         setToast({ result: "high", title: "Hình ảnh có mức nghi vấn cao", source: "camera" });
@@ -270,7 +273,7 @@ export default function LiveCamera() {
       onResult(result, segment) {
         if (micSession.current !== current) return;
         setMicProgress("");
-        if (result.status !== "network_error" && result.status !== "capture_error") {
+        if (!noServerResult.has(result.status)) {
           setMicReceipt(`Máy chủ đã phản hồi đoạn ${segment}`);
           rememberResult("mic", segment, result);
         }

@@ -11,6 +11,7 @@ const phases = {
   insufficient_quality: "Mẫu chưa đủ chất lượng.",
   model_unavailable: "Mô hình chưa sẵn sàng.",
   busy: "Máy chủ đang bận.",
+  timeout: "Máy chủ phản hồi quá chậm.",
   error: "Không phân tích được mẫu.",
 };
 const date = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" });

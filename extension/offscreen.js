@@ -1,7 +1,8 @@
-import { evaluate, hasScamIntent } from "./policy.mjs";
+import { evaluate, hasScamIntent, production } from "./policy.mjs";
 
 let active;
-const sampleLifetime = 20000;
+const localRequestTimeout = 20000;
+const productionAudioRequestTimeout = 45000;
 const alertCooldown = 60000;
 
 function send(run, action, fields = {}) {
@@ -53,9 +54,12 @@ async function processQueue(run) {
       delete run.pending[kind];
       run.last = kind;
       const imageEpoch = run.imageEpoch;
+      const requestTimeout = run.api === production && kind === "audio"
+        ? productionAudioRequestTimeout : localRequestTimeout;
       const segmentTiming = kind === "audio" ? { segment: sample.segment, startMs: sample.startMs, endMs: sample.endMs } : {};
       let httpStatus;
       let sentAt;
+      let deadline;
       try {
         const audioRate = run.enhanceContext ? 48000 : 16000;
         const payload = kind === "audio"
@@ -69,14 +73,18 @@ async function processQueue(run) {
         if (signal.aborted || (kind === "audio" && run.audioEnded)) continue;
         sentAt = Date.now();
         void send(run, "analysis", { kind, phase: "sending", sentAt }).catch(console.error);
+        deadline = AbortSignal.timeout(requestTimeout);
         const response = await fetch(run.api + "/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
-          signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+          signal: AbortSignal.any([signal, deadline]),
         });
         httpStatus = response.status;
-        const result = await response.json().catch(() => ({}));
+        const result = await response.json().catch(error => {
+          if (deadline.aborted) throw error;
+          return {};
+        });
         const receivedAt = Date.now();
         if (signal.aborted) return;
         if (kind === "audio" && run.audioEnded) continue;
@@ -93,7 +101,7 @@ async function processQueue(run) {
           delete run.scores[kind];
           continue;
         }
-        if (receivedAt - sample.sampledAt > sampleLifetime) {
+        if (receivedAt - sample.sampledAt > requestTimeout) {
           delete run.scores[kind];
           continue;
         }
@@ -107,7 +115,8 @@ async function processQueue(run) {
       } catch {
         if (!signal.aborted && !(kind === "audio" && run.audioEnded) && (kind !== "image" || imageEpoch === run.imageEpoch)) {
           delete run.scores[kind];
-          await send(run, "analysis", { kind, phase: "error", httpStatus, ...segmentTiming, sampledAt: sample.sampledAt, sentAt, receivedAt: httpStatus ? Date.now() : undefined }).catch(() => {});
+          const phase = deadline?.aborted ? "timeout" : "error";
+          await send(run, "analysis", { kind, phase, httpStatus, ...segmentTiming, sampledAt: sample.sampledAt, sentAt, receivedAt: httpStatus ? Date.now() : undefined }).catch(() => {});
         }
       }
     }

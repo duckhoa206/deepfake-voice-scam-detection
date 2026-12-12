@@ -161,7 +161,7 @@ async function dispatch(message, sender) {
       channel.analyzed += 1;
       channel.lastAnalyzed = Date.now();
     }
-    const badge = Object.values(current.channels).some(item => ["error", "model_unavailable", "busy", "ended"].includes(item.phase)) ? "!" : "ON";
+    const badge = Object.values(current.channels).some(item => ["error", "timeout", "model_unavailable", "busy", "ended"].includes(item.phase)) ? "!" : "ON";
     const badgeChanged = current.badge !== badge;
     current.badge = badge;
     await chrome.storage.session.set({ session: current });
