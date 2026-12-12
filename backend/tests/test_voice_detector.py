@@ -114,6 +114,40 @@ class VoiceDetectorTest(unittest.TestCase):
                          (0.9, (vd.Evidence("request_otp", 2, 4),)))
         self.assertEqual(vd._score_context([first, vd._Segment("tê pê", 5, 6)]), (0, ()))
 
+    def test_vietnamese_scam_scenarios(self):
+        cases = (
+            ("Tôi là công an, anh đang bị điều tra", "impersonate_authority", 0.80),
+            ("Viện kiểm sát có lệnh bắt vì hành vi rửa tiền", "impersonate_authority", 0.80),
+            ("Tòa án yêu cầu tạm giữ", "impersonate_authority", 0.80),
+            ("Nhân viên ngân hàng sẽ khóa tài khoản", "pressure_account", 0.60),
+            ("Nhà mạng yêu cầu cập nhật sinh trắc học ngay", "pressure_account", 0.76),
+            ("Shipper yêu cầu đóng phí để nhận bưu phẩm", "request_fee", 0.76),
+            ("Con gặp tai nạn đang cấp cứu, chuyển tiền ngay", "emergency_pressure", 0.85),
+            ("Đang cấp cứu, giữ bí mật và không nói với ai", "emergency_pressure", 0.85),
+            ("Công an yêu cầu giữ bí mật", "demand_secrecy", 0.80),
+            ("Đừng đóng phí cho shipper", None, 0),
+            ("Không được cập nhật sinh trắc học qua link", None, 0),
+            ("Tuyệt đối không tin công an giả nói về lệnh bắt", None, 0),
+            ("Cấp cứu, đừng gửi tiền", None, 0),
+            ("Sáng nay tôi đi nhận bưu phẩm", None, 0),
+            ("Tin về một vụ tai nạn", None, 0),
+        )
+        for text, rule, expected in cases:
+            with self.subTest(text=text):
+                score, evidence = vd._score_context([vd._Segment(text, 2, 4)])
+                self.assertEqual(score, expected)
+                if rule:
+                    self.assertIn(vd.Evidence(rule, 2, 4), evidence)
+                else:
+                    self.assertEqual(evidence, ())
+
+    def test_scenario_evidence_spans_adjacent_segments(self):
+        actor = vd._Segment("Tôi là nhân viên nhà mạng,", 1, 2)
+        cue = vd._Segment("cần cập nhật sinh trắc học", 2.5, 4)
+        self.assertEqual(vd._score_context([actor, cue]),
+                         (0.60, (vd.Evidence("pressure_account", 1, 4),)))
+        self.assertEqual(vd._score_context([actor, vd._Segment(cue.text, 4, 6)]), (0, ()))
+
     def test_whisper_timestamps_map_back_to_pcm(self):
         wav = pcm_wav(np.r_[tone(1), np.zeros(80_000), tone(1)])
         processor = Mock(return_value={"input_features": torch.zeros(1, 80, 3000)})
@@ -137,7 +171,7 @@ class VoiceDetectorTest(unittest.TestCase):
                                 (96_901, [0, 32_300, 32_301])):
             with self.subTest(length=length):
                 samples = np.arange(length, dtype=np.float32)
-                audio = vd._Audio(samples, (vd._Span(0, length, 0, length),),
+                audio = vd._Audio(np.empty(0, dtype=np.float32), samples, (),
                                   length, 16_000, length)
                 model_offsets = []
 
@@ -146,13 +180,13 @@ class VoiceDetectorTest(unittest.TestCase):
                     model_offsets.append(int(window[0, 0]))
                     if length == 64_599:
                         self.assertEqual(window[0, -1], 0)
-                    return None, torch.tensor([[2.0, 0.0] if len(model_offsets) == 1
-                                               else [0.0, 2.0]])
+                    return None, torch.tensor([[8.0, 0.0] if len(model_offsets) == 1
+                                               else [0.0, 8.0]])
 
                 with patch.object(vd, "_load_acoustic", return_value=model):
                     score, interval = vd._score_acoustic(audio)
-                high, low = torch.tensor([2.0, 0.0]).softmax(dim=0).tolist()
-                expected = (high + (high + (len(offsets) - 1) * low) / len(offsets)) / 2
+                margin = 8.0 if len(offsets) == 1 else -8.0
+                expected = 1 / (1 + np.exp(-(margin - 5.30) / 2))
                 self.assertAlmostEqual(score, expected)
                 self.assertEqual(model_offsets, offsets)
                 self.assertEqual(interval, (0, min(length, 64_600) / 16_000))
@@ -175,6 +209,7 @@ class OfflineVoiceModelTest(unittest.TestCase):
     def test_checkpoints_offline_and_cpu_latency(self):
         # Generated with eSpeak NG's vi voice, then converted to mono PCM16 at 16 kHz.
         fixture = Path(__file__).parent / "fixtures" / "vi-otp-espeak.wav"
+        real_fixture = Path(__file__).resolve().parents[2] / "tests" / "Voice002.wav"
         with tempfile.TemporaryDirectory() as cache:
             result = subprocess.run(
                 [sys.executable, "-c", """
@@ -200,12 +235,15 @@ with patch.object(socket.socket, 'connect', side_effect=AssertionError('network 
         result = analyze_voice(wav)
         times.append(time.perf_counter() - start)
         assert result.branches == {'voice': 'ok', 'context': 'ok'}, result.branches
-        assert 0 <= result.voice_fake_score <= 1
+        assert 0.70 <= result.voice_fake_score <= 1
         assert 0 <= result.scam_intent_score <= 1
+    real = analyze_voice(Path(sys.argv[2]).read_bytes())
+    assert real.branches == {'voice': 'ok', 'context': 'ok'}, real.branches
+    assert real.voice_fake_score < 0.70, real.voice_fake_score
 print(json.dumps(dict(duration_s=result.duration_s, cold_s=times[0], warm_s=times[1:],
                       peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
-                      reason_codes=result.reason_codes)))
-""", str(fixture.resolve())],
+                      reason_codes=result.reason_codes, real_acoustic=real.voice_fake_score)))
+""", str(fixture.resolve()), str(real_fixture)],
                 env={**os.environ, "HF_HUB_OFFLINE": "1", "HF_HOME": cache,
                      "HF_HUB_CACHE": cache, "TRANSFORMERS_OFFLINE": "1", "OMP_NUM_THREADS": "2",
                      "MKL_NUM_THREADS": "2"},

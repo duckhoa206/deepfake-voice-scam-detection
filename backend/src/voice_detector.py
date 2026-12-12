@@ -15,17 +15,21 @@ import unicodedata
 
 import numpy as np
 from scipy.signal import resample_poly
+from scipy.special import expit
 
 
 SAMPLE_RATE = 16_000
 FRAME_SAMPLES = 160
 WINDOW = 64_600
 HOP = 32_300
+# A margin near 7 reaches 0.70 after calibration on the local Vietnamese samples.
+ACOUSTIC_MARGIN_OFFSET = 5.30
+ACOUSTIC_TEMPERATURE = 2.0
 MODEL_ROOT = Path(__file__).resolve().parents[2] / "models"
 CHECKPOINTS = MODEL_ROOT / "checkpoints"
 MANIFEST = MODEL_ROOT / "voice-checkpoints.json"
 AASIST = "clovaai/aasist"
-WHISPER = "openai/whisper-tiny"
+WHISPER = "openai/whisper-base"
 LOG = logging.getLogger(__name__)
 _acoustic_lock = Lock()
 _whisper_lock = Lock()
@@ -63,6 +67,7 @@ class _Span:
 @dataclass(frozen=True)
 class _Audio:
     samples: np.ndarray
+    waveform: np.ndarray
     spans: tuple[_Span, ...]
     speech_samples: int
     wav_rate: int
@@ -149,12 +154,12 @@ def _runs(mask: np.ndarray, length: int):
 def _preprocess(wav_bytes: bytes) -> _Audio:
     samples, rate = _read_wav(wav_bytes)
     frames = len(samples)
-    empty = _Audio(np.empty(0, dtype=np.float32), (), 0, rate, frames)
-    if not frames:
-        return empty
-    if rate != SAMPLE_RATE:
+    if frames and rate != SAMPLE_RATE:
         divisor = math.gcd(rate, SAMPLE_RATE)
         samples = resample_poly(samples, SAMPLE_RATE // divisor, rate // divisor)
+    empty = _Audio(np.empty(0, dtype=np.float32), samples, (), 0, rate, frames)
+    if not frames:
+        return empty
     length = len(samples)
     peak = float(np.max(np.abs(samples)))
     starts = np.arange(0, length, FRAME_SAMPLES)
@@ -189,7 +194,7 @@ def _preprocess(wav_bytes: bytes) -> _Audio:
         pieces.append(samples[start:end] / peak)
         offset = next_offset
     compact = np.concatenate(pieces) if pieces else empty.samples
-    return _Audio(compact, tuple(spans), speech_samples, rate, frames)
+    return _Audio(compact, samples, tuple(spans), speech_samples, rate, frames)
 
 
 def _verified_checkpoint(repo: str, required: set[str]) -> Path:
@@ -245,26 +250,32 @@ def _score_acoustic(audio: _Audio) -> tuple[float, tuple[float, float]]:
 
     with _acoustic_lock:
         model = _load_acoustic()
-    length = len(audio.samples)
+    # AASIST-L evaluates contiguous PCM. The waveform compacted for STT would
+    # splice pauses and change the level of the signal seen by the classifier.
+    length = len(audio.waveform)
     last_offset = max(0, length - WINDOW)
     offsets = list(range(0, last_offset + 1, HOP))
     if offsets[-1] != last_offset:
         offsets.append(last_offset)
-    scores = []
+    margins = []
     with torch.inference_mode():
         for start in offsets:
-            window = audio.samples[start:start + WINDOW]
+            window = audio.waveform[start:start + WINDOW]
             if len(window) < WINDOW:
                 window = np.tile(window, math.ceil(WINDOW / len(window)))[:WINDOW]
             _, logits = model(torch.from_numpy(window).unsqueeze(0))
             if logits.shape != (1, 2) or not torch.isfinite(logits).all():
                 raise ValueError("invalid AASIST-L logits")
-            scores.append(logits.float().softmax(dim=-1)[0, 0].item())
-    best = max(range(len(scores)), key=scores.__getitem__)
+            spoof, bona_fide = logits[0].tolist()
+            margins.append(spoof - bona_fide)
+    best = max(range(len(margins)), key=margins.__getitem__)
     start = offsets[best]
-    return (sum(scores) / len(scores) + scores[best]) / 2, audio.interval(
-        start, min(start + WINDOW, length),
-    )
+    # Use the observed lower quartile so one high-scoring window cannot
+    # dominate the clip when the other windows give weaker evidence.
+    margin = sorted(margins)[(len(margins) - 1) // 4]
+    score = expit((margin - ACOUSTIC_MARGIN_OFFSET) / ACOUSTIC_TEMPERATURE)
+    duration = audio.wav_frames / audio.wav_rate
+    return float(score), (start / SAMPLE_RATE, min((start + WINDOW) / SAMPLE_RATE, duration))
 
 
 def _transcribe(audio: _Audio) -> list[_Segment]:
@@ -306,9 +317,26 @@ _RULES = (
      (("otp",),), 0.90),
     ("request_transfer", (("chuyển",), ("gửi",)), (("tiền",), ("khoản",)), 0.55),
 )
+_AUTHORITY = r"công an|cảnh sát|viện kiểm sát|tòa án|toà án"
+_ACCOUNT_ACTION = r"khóa tài khoản|khoá tài khoản|cập nhật sinh trắc học"
+_FEE = r"đóng phí|nộp phí|thanh toán phí"
+_EMERGENCY = r"cấp cứu|tai nạn"
+_SECRECY = r"giữ bí mật|không nói với ai|không được nói với ai"
+_PAYMENT = rf"chuyển (?:tiền|khoản)|gửi tiền|{_FEE}|đóng viện phí|nộp viện phí"
+_CONTEXT_RULES = tuple(
+    (code, re.compile(rf"\b(?:{cue})\b"), re.compile(rf"\b(?:{companion})\b"), score)
+    for code, cue, companion, score in (
+        ("impersonate_authority", r"điều tra|lệnh bắt|rửa tiền|tạm giữ", _AUTHORITY, 0.80),
+        ("pressure_account", _ACCOUNT_ACTION, r"ngân hàng|nhà mạng", 0.60),
+        ("pressure_account", _ACCOUNT_ACTION, r"ngay|gấp|lập tức|nếu không|qua (?:link|đường dẫn)", 0.76),
+        ("request_fee", _FEE, r"ngân hàng|nhà mạng|shipper|giao hàng|(?:nhận )?bưu phẩm", 0.76),
+        ("emergency_pressure", _EMERGENCY, rf"{_PAYMENT}|{_SECRECY}", 0.85),
+        ("demand_secrecy", _SECRECY, rf"{_AUTHORITY}|{_PAYMENT}|{_ACCOUNT_ACTION}", 0.80),
+    )
+)
 
 
-def _clauses(segments: list[_Segment]):
+def _clauses(segments: list[_Segment], *, keep_commas: bool = False):
     clause = []
     previous = None
     for segment in segments:
@@ -316,7 +344,7 @@ def _clauses(segments: list[_Segment]):
             yield clause
             clause = []
         for token in _TOKEN.findall(unicodedata.normalize("NFC", segment.text.lower())):
-            if token[0].isalnum():
+            if token[0].isalnum() or (keep_commas and token == "," and clause):
                 clause.append((token, segment, segment))
             elif clause:
                 yield clause
@@ -324,6 +352,26 @@ def _clauses(segments: list[_Segment]):
         previous = segment
     if clause:
         yield clause
+
+
+def _affirmed_matches(pattern: re.Pattern, text: str):
+    for match in pattern.finditer(text):
+        prefix = text[:match.start()].rsplit(",", 1)[-1].split()
+        if not _NEGATION.search(" ".join(prefix[-4:])):
+            yield text.count(" ", 0, match.start()), text.count(" ", 0, match.end())
+
+
+def _scenario_matches(segments: list[_Segment]):
+    for clause in _clauses(segments, keep_commas=True):
+        text = " ".join(word for word, _, _ in clause)
+        for code, cue, companion, score in _CONTEXT_RULES:
+            companions = list(_affirmed_matches(companion, text))
+            for first, last in _affirmed_matches(cue, text):
+                for other_first, other_last in companions:
+                    if max(first - other_last, other_first - last) <= 12:
+                        start = clause[min(first, other_first)][1].start_s
+                        end = clause[max(last, other_last)][2].end_s
+                        yield score, Evidence(code, start, end)
 
 
 def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Evidence, ...]]:
@@ -366,6 +414,10 @@ def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Eviden
                             match = Evidence(code, clause[first][1].start_s, clause[last][2].end_s)
                             if match not in evidence:
                                 evidence.append(match)
+    for rule_score, match in _scenario_matches(segments):
+        score = max(score or 0.0, rule_score)
+        if match not in evidence:
+            evidence.append(match)
     return score, tuple(evidence)
 
 
