@@ -10,6 +10,7 @@ from statistics import mean
 
 from src.detector import predict_frame
 from src.media import check_media
+from src.timing import measure
 from src.voice_detector import analyze_voice
 
 
@@ -19,12 +20,16 @@ UNCERTAIN_RISK_THRESHOLD = 0.4
 HIGH_RISK_THRESHOLD = 0.7
 
 
-def send_json(request, status, result):
+def send_json(request, status, result, *, timings=None):
     body = json.dumps(result).encode("utf-8")
     request.send_response(status)
     request.send_header("Content-Type", "application/json")
     request.send_header("Content-Length", str(len(body)))
     request.send_header("Cache-Control", "no-store")
+    if timings:
+        request.send_header("Server-Timing", ", ".join(
+            f"{stage};dur={elapsed:.1f}" for stage, elapsed in timings.items()
+        ))
     request.end_headers()
     request.wfile.write(body)
 
@@ -68,11 +73,11 @@ def fuse_scores(face, voice, context, *, branches=None, reason_codes=(), evidenc
     }
 
 
-def _score_face(request, frames):
+def _score_face(request, frames, timings=None):
     scores = []
     try:
         for frame in frames:
-            score = predict_frame(frame)
+            score = predict_frame(frame, timings=timings)
             if score is not None:
                 scores.append(score)
     except Exception as exc:
@@ -84,7 +89,7 @@ def _score_face(request, frames):
     return score, "ok"
 
 
-def _analyze(request, payload):
+def _analyze(request, payload, timings=None):
     if not isinstance(payload, dict):
         raise ValueError("expected a JSON object")
     if "media_type" not in payload and isinstance(payload.get("frames"), list):
@@ -96,7 +101,10 @@ def _analyze(request, payload):
             or has_audio and media_type not in ("audio", "video")
             or "source_sample_rate_hz" in payload and not has_audio):
         raise ValueError("invalid media fields")
-    frames = None if media_type == "audio" else check_media(payload, return_frames=True)
+    frames = None
+    if media_type != "audio":
+        with measure(timings, "jpeg"):
+            frames = check_media(payload, return_frames=True)
     if has_audio:
         encoded_wav = payload["audio_wav"]
         if not isinstance(encoded_wav, str) or not encoded_wav:
@@ -106,14 +114,16 @@ def _analyze(request, payload):
             raise ValueError("expected an integer source sample rate")
         wav = base64.b64decode(encoded_wav, validate=True)
         voice = analyze_voice(wav, source_sample_rate_hz=source_rate)
-        face_score, face_state = (None, "absent") if frames is None else _score_face(request, frames)
+        with measure(timings, "face_total"):
+            face_score, face_state = (None, "absent") if frames is None else _score_face(request, frames, timings)
         return fuse_scores(
             face_score, voice.voice_fake_score, voice.scam_intent_score,
             branches={"face": face_state, **voice.branches},
             reason_codes=voice.reason_codes, evidence=voice.evidence,
         )
 
-    face_score, face_state = _score_face(request, frames)
+    with measure(timings, "face_total"):
+        face_score, face_state = _score_face(request, frames, timings)
     result = fuse_scores(face_score, None, None, branches={"face": face_state})
     if result["status"] == "analyzed":
         return {key: result[key] for key in ("status", "score", "risk_level")}
@@ -135,13 +145,15 @@ def handle_analysis(request):
         body = request.rfile.read(length)
         if len(body) != length:
             raise ValueError("incomplete request body")
-        result = _analyze(request, json.loads(body))
+        timings = {}
+        with measure(timings, "api"):
+            result = _analyze(request, json.loads(body), timings)
     except (ValueError, RecursionError, TimeoutError):
         send_json(request, HTTPStatus.BAD_REQUEST, {"status": "invalid_media"})
         return
 
     status = HTTPStatus.SERVICE_UNAVAILABLE if result["status"] == "model_unavailable" else HTTPStatus.OK
-    send_json(request, status, result)
+    send_json(request, status, result, timings=timings)
 
 
 class handler(BaseHTTPRequestHandler):

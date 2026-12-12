@@ -228,6 +228,14 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
 
 .viewfinder[data-camera="true"] video { visibility: visible; background: var(--preview); }
 
+.camera-region-guide {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid white;
+  box-shadow: inset 0 0 0 1px #10202a;
+  pointer-events: none;
+}
+
 .viewfinder-content {
   position: relative;
   display: grid;

@@ -4,6 +4,8 @@ const acceptedTypes = new Set([
 const acceptedExtensions = /\.(?:jpe?g|png|webp|mp4|mov|webm)$/i;
 const audioExtensions = /\.(?:wav|mp3|m4a|aac|ogg|opus|flac)$/i;
 const maxFrameEdge = 768;
+const minFrameEdge = 160;
+const centerWidthFraction = 0.44;
 const videoFrameCount = 6;
 
 export function getMediaType(file) {
@@ -38,21 +40,30 @@ function readMedia(element, eventName, start) {
   });
 }
 
-function encodeFrame(source, width, height, canvas) {
+export function centerCameraRegion(width, height) {
+  // Keep the JPEG wide enough for the API after the long edge is resized.
+  const minWidth = Math.ceil(minFrameEdge / Math.min(1, maxFrameEdge / height));
+  const cropWidth = Math.min(width, Math.max(Math.round(width * centerWidthFraction), minWidth));
+  return { x: Math.floor((width - cropWidth) / 2), width: cropWidth, height };
+}
+
+function encodeFrame(source, width, height, canvas, region = { x: 0, width, height }) {
   if (!width || !height) throw new Error("Invalid frame dimensions");
-  const scale = Math.min(1, maxFrameEdge / Math.max(width, height));
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
+  const scale = Math.min(1, maxFrameEdge / Math.max(region.width, region.height));
+  canvas.width = Math.max(1, Math.round(region.width * scale));
+  canvas.height = Math.max(1, Math.round(region.height * scale));
   const context = canvas.getContext("2d", { alpha: false });
   context.fillStyle = "#fff";
   context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  context.drawImage(source, region.x, 0, region.width, region.height, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/jpeg", 0.9).split(",", 2)[1];
 }
 
-export function captureLiveFrame(video, canvas) {
+export function captureLiveFrame(video, canvas, centerOnly = false) {
   if (!video || video.paused || video.readyState < 2) return null;
-  return encodeFrame(video, video.videoWidth, video.videoHeight, canvas);
+  const { videoWidth, videoHeight } = video;
+  const region = centerOnly ? centerCameraRegion(videoWidth, videoHeight) : undefined;
+  return encodeFrame(video, videoWidth, videoHeight, canvas, region);
 }
 
 export async function extractFrames(url, type, maxDuration = Infinity) {

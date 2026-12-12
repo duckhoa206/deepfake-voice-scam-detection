@@ -15,7 +15,7 @@ Mở địa chỉ Vite để vào **Kiểm tra trong cuộc gọi**. Mic và cam
 
 Khi bật mic, nói thử để xem vạch **Tín hiệu mic** thay đổi. Trình duyệt ghi từng đoạn khoảng 4 giây, tiếp tục thu khi máy chủ đang phân tích và hiện số đoạn đã nhận phản hồi. Nếu xử lý chậm, trình duyệt giữ đoạn hoàn chỉnh mới nhất đang chờ, nên số đoạn có thể nhảy. Đầu vào là mic của thiết bị. Trang không lưu, phát lại hay thu trực tiếp tiếng từ ứng dụng gọi.
 
-Khi bật camera, trình duyệt vừa xem trước vừa lấy một khung JPEG mới ngay khi đến lượt gửi. Khi máy chủ xử lý nhanh, các lượt camera cách nhau khoảng 500 ms (mục tiêu 2 FPS). Mic và camera dùng chung hàng chờ một request đang xử lý để tránh báo bận. Kết quả hình ảnh và âm thanh xuất hiện riêng. Mốc bằng chứng âm thanh tính từ đầu đoạn tương ứng. Cảnh báo đỏ xuất hiện khi máy chủ trả mức nghi vấn cao. Backend cần checkpoint để suy luận. [Chuẩn bị checkpoint và chạy backend](../backend/api/README.md#chạy-và-triển-khai-cpu)
+Khi bật camera, trình duyệt vừa xem trước vừa lấy một khung JPEG mới ngay khi đến lượt gửi. Nhịp mục tiêu mặc định là 500 ms. Đặt `VITE_CAMERA_SAMPLE_INTERVAL_MS=250` khi chạy hoặc build Vite để thử nhịp 250 ms. Hai giá trị 1000 và 2000 dùng cho đối chứng. Mic và camera dùng chung hàng chờ với một request đang xử lý, nên nhịp thực tế còn phụ thuộc vào thời gian phản hồi. Kết quả hình ảnh và âm thanh xuất hiện riêng. Mốc bằng chứng âm thanh tính từ đầu đoạn tương ứng. Cảnh báo đỏ xuất hiện khi máy chủ trả mức nghi vấn cao. Backend cần checkpoint để suy luận. [Chuẩn bị checkpoint và chạy backend](../backend/api/README.md#chạy-và-triển-khai-cpu)
 
 Chọn **Tải tệp** ở thanh đầu trang để kiểm tra ảnh, video hoặc âm thanh. Với video, bật **Gửi kèm tiếng trong video** nếu cần phân tích cả tiếng.
 

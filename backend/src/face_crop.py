@@ -19,11 +19,22 @@ class YuNetFaceCropper:
         image = image.convert("RGB")
         bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
         with self.lock:
-            self.detector.setInputSize(image.size)
-            _, faces = self.detector.detect(bgr)
-            if faces is None or len(faces) != 1:
+            for scale in (1.0, 0.5, 1.5):
+                size = tuple(max(1, round(edge * scale)) for edge in image.size)
+                probe = bgr if scale == 1.0 else cv2.resize(bgr, size)
+                self.detector.setInputSize(size)
+                _, faces = self.detector.detect(probe)
+                if faces is None or len(faces) == 0:
+                    continue
+                if len(faces) != 1:
+                    return None
+                x, y, width, height = map(float, faces[0][:4])
+                break
+            else:
                 return None
-            x, y, width, height = map(float, faces[0][:4])
+        scale_x, scale_y = image.width / size[0], image.height / size[1]
+        x, width = x * scale_x, width * scale_x
+        y, height = y * scale_y, height * scale_y
         if not all(isfinite(value) for value in (x, y, width, height)) or width <= 0 or height <= 0:
             return None
         left = max(0, floor(x - self.padding * width))

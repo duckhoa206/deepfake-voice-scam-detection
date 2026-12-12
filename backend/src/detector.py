@@ -8,8 +8,10 @@ from threading import Lock
 
 from PIL import Image
 
+from src.timing import measure
 
-CHECKPOINTS = Path(__file__).resolve().parents[2] / "models" / "checkpoints"
+
+CHECKPOINTS = Path(getenv("FACE_CHECKPOINT_ROOT", Path(__file__).resolve().parents[2] / "models" / "checkpoints"))
 CHECKPOINT = (
     CHECKPOINTS
     / "dima806"
@@ -58,25 +60,28 @@ def _load_detector():
     if model.config.id2label != {0: "Real", 1: "Fake"}:
         raise ValueError(f"Unexpected id2label: {model.config.id2label}")
 
-    def predict(image):
+    def predict(image, timings=None):
         if cropper is not None:
-            image = cropper.crop(image)
+            with measure(timings, "face_detect"):
+                image = cropper.crop(image)
             if image is None:
                 return None
         with torch.inference_mode():
-            inputs = processor(images=image.convert("RGB"), return_tensors="pt")
-            return model(**inputs).logits.softmax(dim=-1)[0, 1].item()
+            with measure(timings, "face_prepare"):
+                inputs = processor(images=image.convert("RGB"), return_tensors="pt")
+            with measure(timings, "face_infer"):
+                return model(**inputs).logits.softmax(dim=-1)[0, 1].item()
 
     return predict
 
 
-def predict_frame(pil_image: Image.Image) -> float | None:
+def predict_frame(pil_image: Image.Image, *, timings=None) -> float | None:
     """Return P(Fake), or None if the active detector can't use the frame."""
     # cache alone allows duplicate loads on concurrent first requests.
     with LOAD_LOCK:
         predict = _load_detector()
 
-    score = predict(pil_image)
+    score = predict(pil_image, timings)
     if score is not None and (not isfinite(score) or not 0.0 <= score <= 1.0):
         raise ValueError(f"Invalid fake probability: {score}")
     return score

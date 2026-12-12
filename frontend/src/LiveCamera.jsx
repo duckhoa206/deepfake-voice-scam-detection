@@ -4,6 +4,7 @@ import MicSignal from "./MicSignal";
 import { createLiveAnalysisQueue } from "./liveAnalysis";
 import { monitorMicrophone, terminalMicResults } from "./liveAudio";
 import { monitorCamera, terminalCameraResults } from "./liveVideo";
+import { centerCameraRegion } from "./media";
 
 const micMessages = {
   high: "Máy chủ phát hiện dấu hiệu rủi ro cao trong âm thanh.",
@@ -22,7 +23,7 @@ const micMessages = {
 const micPhases = { recording: "Đang thu đoạn", queued: "Đang chờ gửi đoạn", sending: "Đang phân tích đoạn" };
 const cameraMessages = {
   analyzed: "Đã phân tích khung hình.",
-  insufficient_quality: "Khung hình chưa đủ rõ để phân tích.",
+  insufficient_quality: "Chưa đủ hình ảnh để đánh giá. Hãy giữ một khuôn mặt trong khung và thử tăng ánh sáng.",
   model_unavailable: "Mô hình hình ảnh chưa sẵn sàng. Có thể tiếp tục xem camera.",
   unsupported: "Tuyến phân tích hình ảnh chưa khả dụng.",
   invalid_media: "Máy chủ từ chối định dạng khung hình.",
@@ -54,6 +55,8 @@ export default function LiveCamera() {
   const [mic, setMic] = useState("off");
   const [cameraError, setCameraError] = useState("");
   const [cameraResult, setCameraResult] = useState(null);
+  const [centerOnly, setCenterOnly] = useState(false);
+  const [cameraGuide, setCameraGuide] = useState(null);
   const [micStatus, setMicStatus] = useState("");
   const [micProgress, setMicProgress] = useState("");
   const [micReceipt, setMicReceipt] = useState("");
@@ -97,7 +100,12 @@ export default function LiveCamera() {
   }, [camera]);
 
   useEffect(() => {
-    if (!toast || toastHovered || toastFocused) return;
+    if (!toast) {
+      setToastHovered(false);
+      setToastFocused(false);
+      return;
+    }
+    if (toastHovered || toastFocused) return;
     const timer = setTimeout(() => setToast(null), 8000);
     return () => clearTimeout(timer);
   }, [toast, toastHovered, toastFocused]);
@@ -106,20 +114,55 @@ export default function LiveCamera() {
     if (camera !== "on") return;
     const controller = new AbortController();
     cameraMonitor.current = controller;
-    let wasHigh = false;
+    let highSamples = 0;
     void monitorCamera(video.current, controller.signal, analyze, result => {
       setCameraResult(result);
-      if (result.status !== "analyzed") return;
-      if (result.risk === "high" && !wasHigh) {
-        setToast({ result: "high", title: "Hình ảnh có mức nghi vấn cao", source: "camera" });
+      const high = result.status === "analyzed" && result.risk === "high";
+      highSamples = high ? highSamples + 1 : 0;
+      if (highSamples === 2) {
+        setToast({ result: "high", title: "Nhiều khung hình liên tiếp có mức nghi vấn cao", source: "camera" });
+      } else if (!high) {
+        setToast(current => current?.source === "camera" ? null : current);
       }
-      wasHigh = result.risk === "high";
-    });
+    }, centerOnly);
     return () => {
       controller.abort();
       cameraMonitor.current = null;
     };
-  }, [analyze, camera]);
+  }, [analyze, camera, centerOnly]);
+
+  useEffect(() => {
+    if (camera !== "on" || !centerOnly) return;
+    const preview = video.current;
+    function updateGuide() {
+      const { videoWidth, videoHeight, clientWidth, clientHeight } = preview;
+      if (!videoWidth || !videoHeight) return;
+      const region = centerCameraRegion(videoWidth, videoHeight);
+      const scale = Math.min(clientWidth / videoWidth, clientHeight / videoHeight);
+      setCameraGuide({
+        width: region.width * scale,
+        height: region.height * scale,
+        left: (clientWidth - videoWidth * scale) / 2 + region.x * scale,
+        top: (clientHeight - videoHeight * scale) / 2,
+      });
+    }
+    const observer = new ResizeObserver(updateGuide);
+    observer.observe(preview);
+    preview.addEventListener("resize", updateGuide);
+    updateGuide();
+    return () => {
+      observer.disconnect();
+      preview.removeEventListener("resize", updateGuide);
+    };
+  }, [camera, centerOnly]);
+
+  function changeCameraRegion(event) {
+    cameraMonitor.current?.abort();
+    setCameraResult(null);
+    setCameraGuide(null);
+    setToast(current => current?.source === "camera" ? null : current);
+    setCenterOnly(event.target.value === "center");
+  }
 
   function clearToast() {
     setToastHovered(false);
@@ -133,6 +176,9 @@ export default function LiveCamera() {
     cameraMonitor.current?.abort();
     release(current?.stream);
     if (video.current) video.current.srcObject = null;
+    setToast(current => current?.source === "camera" ? null : current);
+    setCameraResult(null);
+    setCameraGuide(null);
     setCamera("off");
     setCameraError(message);
   }
@@ -279,6 +325,8 @@ export default function LiveCamera() {
         </div>
         <div className="viewfinder" data-camera={cameraOn}>
           <video ref={video} muted playsInline aria-label="Hình ảnh camera trực tiếp" />
+          {cameraOn && centerOnly && cameraGuide &&
+            <div aria-hidden="true" className="camera-region-guide" style={cameraGuide} />}
           {!cameraOn && <div className="viewfinder-content">
             <span className="preview-symbol" aria-hidden="true"><span className="camera-icon" /></span>
             <strong>Camera đang tắt</strong>
@@ -342,7 +390,9 @@ export default function LiveCamera() {
           </div>}
           {(cameraOn || cameraResult) && <div>
             <h3>Hình ảnh camera</h3>
-            <p role="status">{cameraResult ? cameraMessages[cameraResult.status] : "Đang lấy khung hình…"}</p>
+            <p role="status">{centerOnly && cameraResult?.status === "insufficient_quality"
+              ? "Chưa đủ hình ảnh để đánh giá. Hãy giữ trọn khuôn mặt trong khung hướng dẫn."
+              : cameraResult ? cameraMessages[cameraResult.status] : "Đang lấy khung hình…"}</p>
             {cameraResult?.status === "analyzed" && <p><strong>{riskLabels[cameraResult.risk]}</strong>
               {Number.isFinite(cameraResult.score) && ` (${new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 }).format(cameraResult.score)})`}
             </p>}
@@ -359,6 +409,13 @@ export default function LiveCamera() {
               <option value="">Camera mặc định</option>
               {devices.map((item, index) => <option key={item.deviceId} value={item.deviceId}>{item.label || `Camera ${index + 1}`}</option>)}
             </select></label>
+            <label>Vùng phân tích camera<select id="camera-analysis-region"
+              value={centerOnly ? "center" : "full"} onChange={changeCameraRegion}
+              aria-describedby={centerOnly ? "camera-region-help" : undefined}>
+              <option value="full">Toàn khung</option>
+              <option value="center">Chỉ vùng giữa</option>
+            </select></label>
+            {centerOnly && <p id="camera-region-help">Đặt trọn khuôn mặt trong khung hướng dẫn trên hình xem trước.</p>}
           </div>
         </section>
         <div className="call-information">

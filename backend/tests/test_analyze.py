@@ -11,7 +11,7 @@ from src.voice_detector import Evidence, VoiceResult
 class AnalyzeTest(unittest.TestCase):
     def request(self, payload, *, content_type="application/json", length=None):
         body = json.dumps(payload).encode()
-        request = Mock(headers=Message(), rfile=BytesIO(body), wfile=BytesIO())
+        request = self.last_request = Mock(headers=Message(), rfile=BytesIO(body), wfile=BytesIO())
         request.headers["Content-Type"] = content_type
         request.headers["Content-Length"] = str(len(body) if length is None else length)
         handle_analysis(request)
@@ -83,6 +83,10 @@ class AnalyzeTest(unittest.TestCase):
         ))
         check_media.assert_called_once_with({"media_type": "image", "frames": ["jpeg"]},
                                             return_frames=True)
+        headers = dict(call.args for call in self.last_request.send_header.call_args_list)
+        self.assertRegex(headers["Server-Timing"], r"jpeg;dur=\d+\.\d+")
+        self.assertRegex(headers["Server-Timing"], r"face_total;dur=\d+\.\d+")
+        self.assertRegex(headers["Server-Timing"], r"api;dur=\d+\.\d+")
 
     @patch("api.analyze.check_media", return_value=[object(), object()])
     @patch("api.analyze.predict_frame", side_effect=[None, 0.0, None, None])

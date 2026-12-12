@@ -50,6 +50,8 @@ Mỗi nhánh có trạng thái `ok`, `absent`, `insufficient_quality` hoặc `mo
 
 Với request có audio, `insufficient_quality` và `model_unavailable` trả schema đầy đủ với `score` và `risk_level` là `null`. Request cũ chỉ có hình giữ schema cũ, gồm `status`, `score` và `risk_level` khi có điểm, hoặc chỉ `status` trong các trường hợp thiếu điểm.
 
+Khi request hợp lệ, API gửi thời gian xử lý bằng header `Server-Timing`, tính theo mili giây. Ví dụ với một JPEG được Xception phân tích, header có thể chứa `jpeg;dur=2.1, face_detect;dur=9.3, face_prepare;dur=3.1, face_infer;dur=241.0, face_total;dur=254.0, api;dur=256.5`. `face_total` bao gồm các bước thuộc nhánh hình. Với khung thiếu mặt, Xception trả `200` và `{"status":"insufficient_quality"}`, kèm thời gian dò mặt. `api` đo từ lúc bắt đầu đọc JSON đã nhận đến khi có kết quả và không tính độ trễ đầu cuối trên web.
+
 ## Chạy và triển khai CPU
 
 Chạy theo [hướng dẫn ở gốc repo](../../README.md). Server đọc `HOST` (mặc định `127.0.0.1`), `PORT` (mặc định `8000`) và `MAX_CONCURRENCY` (mặc định `1`). `--port` ưu tiên hơn `PORT`. Server nạp checkpoint trước khi phục vụ HTTP. Dùng `PREWARM_MODELS=0` để nạp ở request đầu tiên.
