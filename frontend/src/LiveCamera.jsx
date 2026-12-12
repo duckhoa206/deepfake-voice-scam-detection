@@ -41,6 +41,7 @@ const riskLabels = { low: "Nghi vấn thấp", uncertain: "Chưa thể kết lu�
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 const resultTime = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 const historyLimit = 100;
+const deepLiveCamWindowSource = "deep-live-cam-window";
 
 function resultLabel(source, result) {
   if (result.status === "analyzed") {
@@ -91,6 +92,7 @@ export default function LiveCamera() {
   }, []);
   const [devices, setDevices] = useState([]);
   const [source, setSource] = useState("");
+  const shareWindow = source === deepLiveCamWindowSource;
   const [toast, setToast] = useState(null);
   const [toastHovered, setToastHovered] = useState(false);
   const [toastFocused, setToastFocused] = useState(false);
@@ -113,7 +115,10 @@ export default function LiveCamera() {
         if (!mounted) return;
         const cameras = list.filter(item => item.kind === "videoinput" && item.deviceId);
         setDevices(cameras);
-        setSource(current => cameras.some(item => item.deviceId === current) ? current : "");
+        setSource(current => {
+          if (current === deepLiveCamWindowSource) return current;
+          return cameras.some(item => item.deviceId === current) ? current : "";
+        });
       } catch {
         // The browser can withhold device IDs until the user grants permission.
       }
@@ -235,7 +240,11 @@ export default function LiveCamera() {
   async function startCamera() {
     if (cameraSession.current) return;
     const media = navigator.mediaDevices;
-    if (!media?.getUserMedia) {
+    if (shareWindow && !media?.getDisplayMedia) {
+      setCameraError("Không thể chia sẻ cửa sổ ở trang này. Hãy mở trang qua HTTPS hoặc localhost bằng Chrome hoặc Edge.");
+      return;
+    }
+    if (!shareWindow && !media?.getUserMedia) {
       setCameraError("Hãy mở trang qua HTTPS hoặc localhost để sử dụng camera.");
       return;
     }
@@ -245,25 +254,45 @@ export default function LiveCamera() {
     setCameraResult(null);
     setCamera("opening");
     try {
-      current.stream = await media.getUserMedia({
-        audio: false,
-        video: source ? { deviceId: { exact: source } } : { facingMode: "user" },
-      });
+      current.stream = shareWindow
+        ? await media.getDisplayMedia({ audio: false, video: { displaySurface: "window" } })
+        : await media.getUserMedia({
+          audio: false,
+          video: source ? { deviceId: { exact: source } } : { facingMode: "user" },
+        });
       if (cameraSession.current !== current) {
         release(current.stream);
         return;
       }
+      if (shareWindow) {
+        const surface = current.stream.getVideoTracks()[0]?.getSettings().displaySurface;
+        if (surface && surface !== "window") {
+          stopCamera("Hãy chọn Cửa sổ → Live Preview trong hộp chia sẻ.");
+          return;
+        }
+      }
       connect(current.stream, () => {
-        if (cameraSession.current === current) stopCamera("Camera đã ngắt kết nối. Kiểm tra nguồn rồi bật lại.");
+        if (cameraSession.current !== current) return;
+        stopCamera(shareWindow
+          ? "Đã dừng chia sẻ cửa sổ. Hãy chọn lại Live Preview để tiếp tục."
+          : "Camera đã ngắt kết nối. Kiểm tra nguồn rồi bật lại.");
       });
       video.current.srcObject = current.stream;
       await video.current.play();
       if (cameraSession.current === current) setCamera("on");
     } catch (error) {
       if (cameraSession.current !== current) return;
-      stopCamera(error.name === "NotAllowedError"
-        ? "Bạn chưa cấp quyền camera. Hãy cho phép dùng camera trong cài đặt của trang rồi thử lại."
-        : "Không mở được camera. Hãy kiểm tra thiết bị hoặc chọn nguồn khác.");
+      if (shareWindow) {
+        stopCamera(error.name === "NotAllowedError"
+          ? "Chưa chia sẻ cửa sổ. Hãy thử lại và chọn Live Preview."
+          : "Không mở được cửa sổ chia sẻ. Hãy bật Live trong Deep-Live-Cam rồi thử lại.");
+        return;
+      }
+      if (error.name === "NotAllowedError") {
+        stopCamera("Bạn chưa cấp quyền camera. Hãy cho phép dùng camera trong cài đặt của trang rồi thử lại.");
+        return;
+      }
+      stopCamera("Không mở được camera. Nếu Deep-Live-Cam đang dùng webcam, hãy chọn Chia sẻ cửa sổ Deep-Live-Cam.");
     }
   }
 
@@ -352,7 +381,9 @@ export default function LiveCamera() {
   const cameraChecking = cameraOn && !terminalCameraResults.has(cameraResult?.status);
   const micOn = mic === "on";
   const active = camera !== "off" || mic !== "off";
-  const cameraLabel = cameraOn ? "Tắt camera" : camera === "opening" ? "Hủy mở camera" : "Bật camera và phân tích";
+  const cameraLabels = shareWindow
+    ? { off: "Chia sẻ cửa sổ để phân tích", opening: "Hủy chia sẻ", on: "Dừng chia sẻ cửa sổ" }
+    : { off: "Bật camera và phân tích", opening: "Hủy mở camera", on: "Tắt camera" };
   const micLabel = micOn ? "Tắt mic" : mic === "opening" ? "Hủy mở mic" : "Bật mic và phân tích";
 
   return (
@@ -401,7 +432,7 @@ export default function LiveCamera() {
           </button>
           <button ref={cameraButton} type="button" className="call-control" data-on={cameraOn}
             onClick={() => camera === "off" ? startCamera() : stopCamera()}>
-            <span className="camera-icon" aria-hidden="true" />{cameraLabel}
+            <span className="camera-icon" aria-hidden="true" />{cameraLabels[camera]}
           </button>
           <button type="button" className="call-stop" disabled={!active} onClick={() => {
             stopAll();
@@ -472,11 +503,11 @@ export default function LiveCamera() {
           <h2 id="device-settings">Thiết bị đầu vào</h2>
           <div className="options-fields">
             <label>Nguồn camera<select value={source} onChange={event => {
-              if (cameraSession.current) stopCamera();
-              setCameraResult(null);
+              stopCamera();
               setSource(event.target.value);
             }}>
               <option value="">Camera mặc định</option>
+              <option value={deepLiveCamWindowSource}>Chia sẻ cửa sổ Deep-Live-Cam</option>
               {devices.map((item, index) => <option key={item.deviceId} value={item.deviceId}>{item.label || `Camera ${index + 1}`}</option>)}
             </select></label>
             <label>Vùng phân tích camera<select id="camera-analysis-region"
