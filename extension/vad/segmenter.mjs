@@ -1,3 +1,6 @@
+export const micStartDb = -38;
+export const micHoldDb = -48;
+
 // Keep original-rate PCM for the backend. Only the Silero input is resampled.
 export class Segmenter {
   constructor(rate, closeMic) {
@@ -8,16 +11,27 @@ export class Segmenter {
     this.used = this.history = this.quiet = this.elapsed = 0;
   }
 
+  remember(frame) {
+    const keep = Math.min(frame.length, this.preRoll.length);
+    this.preRoll.copyWithin(0, keep);
+    this.preRoll.set(frame.subarray(frame.length - keep), this.preRoll.length - keep);
+    this.history = Math.min(this.preRoll.length, this.history + keep);
+  }
+
   push(frame, probability, rms, emit) {
     const active = this.used > 0;
-    const level = active ? -48 : -42;
-    const speech = probability >= (active ? 0.35 : 0.50)
-      && (!this.closeMic || rms >= 10 ** (level / 20));
+    const level = active ? micHoldDb : micStartDb;
+    const threshold = active ? 0.35 : this.closeMic ? 0.65 : 0.50;
+    const speech = probability >= threshold && (!this.closeMic || rms >= 10 ** (level / 20));
     if (!active && !speech) {
-      const keep = Math.min(frame.length, this.preRoll.length);
-      this.preRoll.copyWithin(0, keep);
-      this.preRoll.set(frame.subarray(frame.length - keep), this.preRoll.length - keep);
-      this.history = Math.min(this.preRoll.length, this.history + keep);
+      if (this.candidate) this.remember(this.candidate);
+      this.candidate = null;
+      this.remember(frame);
+      this.elapsed += frame.length;
+      return;
+    }
+    if (!active && this.closeMic && !this.candidate) {
+      this.candidate = frame;
       this.elapsed += frame.length;
       return;
     }
@@ -25,6 +39,11 @@ export class Segmenter {
       this.buffer.set(this.preRoll.subarray(this.preRoll.length - this.history));
       this.used = this.history;
       this.history = 0;
+    }
+    if (this.candidate) {
+      this.buffer.set(this.candidate, this.used);
+      this.used += this.candidate.length;
+      this.candidate = null;
     }
     let offset = 0;
     while (offset < frame.length) {

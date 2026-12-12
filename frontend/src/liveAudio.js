@@ -1,3 +1,4 @@
+import { micStartDb, micHoldDb } from "../../extension/vad/segmenter.mjs";
 import { startSpeechCapture } from "../../extension/vad/capture.mjs";
 import { wavBase64 } from "../../extension/vad/wav.mjs";
 import { encodeAudioWav } from "./audio.js";
@@ -56,10 +57,10 @@ export function createMicrophoneLevel(stream, audioContext, signal) {
 }
 
 export function hasMicrophoneSignal(decibels, active) {
-  return decibels >= (active ? -48 : -42);
+  return decibels >= (active ? micHoldDb : micStartDb);
 }
 
-function recordSegment(stream, signal, readLevel) {
+function recordSegment(stream, signal, readLevel, onCapture) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -71,6 +72,7 @@ function recordSegment(stream, signal, readLevel) {
     let timer;
     let poll;
     let heardSound = false;
+    let startedAt;
     let quietSince = null;
 
     function cleanup() {
@@ -114,17 +116,21 @@ function recordSegment(stream, signal, readLevel) {
     }
 
     function checkLevel() {
-      const decibels = readLevel();
+      const decibels = readLevel?.() ?? null;
+      const now = performance.now();
       if (decibels === null) {
         quietSince = null;
+        onCapture({ phase: "unavailable" });
         return;
       }
       if (hasMicrophoneSignal(decibels, heardSound)) {
         heardSound = true;
+        startedAt ??= now;
         quietSince = null;
+        onCapture({ phase: "recording", durationMs: now - startedAt });
         return;
       }
-      const now = performance.now();
+      onCapture({ phase: heardSound ? "pause" : "listening", durationMs: now - startedAt });
       quietSince ??= now;
       if (heardSound && now - quietSince >= micSilenceMs) {
         finish();
@@ -138,8 +144,11 @@ function recordSegment(stream, signal, readLevel) {
     signal.addEventListener("abort", abort, { once: true });
     try {
       recorder.start();
-      timer = setTimeout(finish, micMaxSegmentMs);
-      if (readLevel) poll = setInterval(checkLevel, levelPollMs);
+      timer = setTimeout(() => {
+        idle = !heardSound;
+        finish();
+      }, micMaxSegmentMs);
+      poll = setInterval(checkLevel, levelPollMs);
     } catch (error) {
       cleanup();
       reject(error);
@@ -147,7 +156,7 @@ function recordSegment(stream, signal, readLevel) {
   });
 }
 
-export async function monitorMicrophone(stream, signal, { analyze, onPhase, onResult, readLevel, audioContext }) {
+export async function monitorMicrophone(stream, signal, { analyze, onPhase, onResult, readLevel, audioContext, onCapture = () => {} }) {
   const sourceRate = stream.getAudioTracks()[0]?.getSettings?.().sampleRate;
   let notify;
   const capture = new AbortController();
@@ -161,12 +170,17 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
   // Keep recording while the server works. Hold at most one completed
   // segment so a slow connection cannot build up a backlog of stale audio.
   const recording = (async () => {
+    onCapture({ phase: "unavailable" });
     if (audioContext?.state === "running" && audioContext.audioWorklet) {
       await startSpeechCapture({
         base: new URL("/", location.href), context: audioContext, stream, closeMic: true,
         signal: capture.signal,
         onData(data) {
-          if (!data.samples) return;
+          if (!data.samples) {
+            onCapture(data);
+            return;
+          }
+          onCapture({ phase: "listening" });
           latest = { samples: data.samples, number: ++segmentNumber };
           notify?.();
         },
@@ -178,8 +192,9 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
       return;
     }
     while (!capture.signal.aborted) {
-      const blob = await recordSegment(stream, capture.signal, readLevel);
+      const blob = await recordSegment(stream, capture.signal, readLevel, onCapture);
       if (!blob) continue;
+      onCapture({ phase: "listening" });
       segmentNumber += 1;
       latest = { blob, number: segmentNumber };
       notify?.();
@@ -193,7 +208,6 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
   try {
     while (!signal.aborted) {
       if (!latest && !captureFailed) {
-        onPhase("recording", segmentNumber + 1);
         await new Promise(resolve => { notify = resolve; });
         notify = undefined;
       }

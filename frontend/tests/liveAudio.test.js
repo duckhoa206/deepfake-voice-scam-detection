@@ -1,88 +1,53 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createLiveAnalysisQueue } from "../src/liveAnalysis.js";
 import { monitorMicrophone, openMicrophoneMeter } from "../src/liveAudio.js";
 
-test("a suspended meter does not block PCM16 WAV upload, and closes on stop", async t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+test("a suspended meter discards unconfirmed recordings and closes on stop", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const controller = new AbortController();
-  const phases = [];
-  let resumeCount = 0;
-  let closeCount = 0;
-  let requestCount = 0;
-  t.mock.method(globalThis, "fetch", async (path, request) => {
-    requestCount++;
-    assert.equal(path, "/api/analyze");
-    assert.equal(request.method, "POST");
-    const payload = JSON.parse(request.body);
-    assert.equal(payload.media_type, "audio");
-    assert.equal(payload.source_sample_rate_hz, 48000);
-    const wave = Buffer.from(payload.audio_wav, "base64");
-    assert.equal(wave.toString("ascii", 0, 4), "RIFF");
-    assert.equal(wave.toString("ascii", 8, 16), "WAVEfmt ");
-    assert.equal(wave.readUInt16LE(20), 1);
-    assert.equal(wave.readUInt16LE(22), 1);
-    assert.equal(wave.readUInt32LE(24), 16000);
-    assert.equal(wave.readUInt16LE(34), 16);
-    assert.equal(wave.readUInt32LE(40), 4);
-    assert.equal(wave.readInt16LE(44), -32768);
-    assert.equal(wave.readInt16LE(46), 32767);
-    return Response.json({ status: "analyzed", risk_level: "low" });
-  });
+  const analyze = t.mock.fn();
+  const states = [];
+  let discarded = 0;
+  let closed = 0;
   t.after(() => {
     controller.abort();
     delete globalThis.window;
     delete globalThis.MediaRecorder;
-    delete globalThis.OfflineAudioContext;
   });
-  globalThis.window = {
-    AudioContext: class {
-      resume() {
-        resumeCount++;
-        return new Promise(() => {});
-      }
-      async close() {
-        closeCount++;
-      }
-    },
-  };
+  globalThis.window = { AudioContext: class {
+    resume() { return new Promise(() => {}); }
+    async close() { closed++; }
+  } };
   globalThis.MediaRecorder = class {
-    start() {
-      this.state = "recording";
-    }
+    start() { this.state = "recording"; }
     stop() {
       this.state = "inactive";
-      this.ondataavailable?.({ data: new Blob(["audio"]) });
+      if (this.onstop) discarded++;
       this.onstop?.();
     }
   };
-  globalThis.OfflineAudioContext = class {
-    async decodeAudioData() {
-      return { numberOfChannels: 1, length: 2, getChannelData: () => Float32Array.of(-1, 1) };
-    }
-  };
 
-  assert.ok(openMicrophoneMeter(controller.signal));
-  const stream = { getAudioTracks: () => [{ getSettings: () => ({ sampleRate: 48000 }) }] };
-  const results = [];
-  const recording = monitorMicrophone(stream, controller.signal, {
-    analyze: createLiveAnalysisQueue(),
-    onPhase: phase => phases.push(phase),
-    onResult: result => {
-      results.push(result);
-      controller.abort();
-    },
+  const audioContext = openMicrophoneMeter(controller.signal);
+  const recording = monitorMicrophone({ getAudioTracks: () => [] }, controller.signal, {
+    audioContext,
+    readLevel: () => null,
+    analyze,
+    onCapture: ({ phase }) => states.push(phase),
+    onPhase: t.mock.fn(),
+    onResult: t.mock.fn(),
   });
-  t.mock.timers.tick(9999);
-  assert.equal(requestCount, 0);
-  t.mock.timers.tick(1);
+  for (let segment = 0; segment < 3; segment++) {
+    t.mock.timers.tick(10000);
+    await Promise.resolve();
+  }
+  assert.equal(discarded, 3);
+  assert(states.every(phase => phase === "unavailable"));
+  assert.equal(analyze.mock.callCount(), 0);
+
+  controller.abort();
   await recording;
-  assert.deepEqual(phases, ["recording", "queued", "sending"]);
-  assert.deepEqual(results, [{ status: "analyzed", risk_level: "low", risk: "low" }]);
-  assert.equal(requestCount, 1);
-  assert.equal(resumeCount, 1);
-  assert.equal(closeCount, 1);
+  assert.equal(closed, 1);
 });
 
 test("idle audio is discarded and a half-second breath does not end a long sentence", async t => {
@@ -142,7 +107,7 @@ test("idle audio is discarded and a half-second breath does not end a long sente
   assert.equal(stops, 2);
   await recording;
   assert.equal(analyze.mock.callCount(), 1);
-  assert.deepEqual(phases, [["recording", 1], ["queued", 1]]);
+  assert.deepEqual(phases, [["queued", 1]]);
 });
 
 test("stopping while recording discards the segment", async t => {

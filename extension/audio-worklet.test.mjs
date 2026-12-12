@@ -10,9 +10,15 @@ test("close mic uses both thresholds, retains pre-roll and a short pause", () =>
     detector.push(new Float32Array(ms).fill(amplitude), score, amplitude,
       (samples, end) => clips.push({ samples, end }));
   };
-  feed(2000, 0.1, -20);
-  feed(300, 0.8, -45);
-  feed(300, 0.7, -40);
+  feed(30000, 0.1, -60);
+  feed(30000, 0.2, -20);
+  feed(96, 0.8, -35);
+  feed(300, 0.8, -40);
+  assert.equal(detector.used, 0);
+  feed(96, 0.7, -36);
+  assert.equal(detector.used, 0);
+  feed(96, 0.7, -36);
+  assert.equal(detector.used, 442);
   feed(500, 0.1, -55);
   feed(300, 0.4, -47);
   feed(999, 0.2, -30);
@@ -20,10 +26,10 @@ test("close mic uses both thresholds, retains pre-roll and a short pause", () =>
   feed(1, 0.2, -30);
   assert.equal(clips.length, 1);
   const [{ samples, end }] = clips;
-  assert.equal(end, 4400);
-  assert.equal(samples.length, 2350);
-  assert.equal(samples[249], Math.fround(10 ** (-45 / 20)));
-  assert.equal(samples[250], Math.fround(10 ** (-40 / 20)));
+  assert.equal(end, 62388);
+  assert.equal(samples.length, 2242);
+  assert.equal(samples[249], Math.fround(10 ** (-40 / 20)));
+  assert.equal(samples[250], Math.fround(10 ** (-36 / 20)));
 });
 test("Meet accepts soft speech and preserves samples across the cap", () => {
   const detector = new Segmenter(1000, false);
