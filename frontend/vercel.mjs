@@ -10,6 +10,15 @@ if (backend.protocol !== "https:" || backend.href !== backend.origin + "/") {
 
 export const config = {
   framework: "vite",
+  installCommand: "npm ci",
+  buildCommand: "npm run build",
+  outputDirectory: "dist",
+  git: {
+    deploymentEnabled: {
+      frontend: false,
+      main: false,
+    },
+  },
   rewrites: [
     {
       source: "/api/:path*",

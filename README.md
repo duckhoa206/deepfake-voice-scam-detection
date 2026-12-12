@@ -56,23 +56,13 @@ Mở [127.0.0.1:5173](http://127.0.0.1:5173) hoặc địa chỉ Vite in ra. Ch�
 
 ## Triển khai trên Vercel
 
-Hai project đang chạy trên Vercel.
+Trong project `ai-scam-ute`, chọn **Root Directory** là `frontend` và **Production Branch** là `main`. [`frontend/vercel.mjs`](frontend/vercel.mjs) cấu hình Vite, `npm ci`, `npm run build` và thư mục đầu ra `dist`. Cấu hình này tắt tự deploy từ Git cho `frontend` và `main` để nhóm chủ động phát hành. [Cấu hình Git trên Vercel](https://vercel.com/docs/project-configuration/git-configuration)
 
-| Project | Thư mục | Framework | Link |
-| --- | --- | --- | --- |
-| `ai-scam-ute-backend` | `backend/` | Other | [Python API health](https://ai-scam-ute-backend.vercel.app/api/health) |
-| `ai-scam-ute` | `frontend/` | Vite | [Web AI-Scam](https://ai-scam-ute.vercel.app) |
+Đặt `BACKEND_URL` trong **Environment Variables** cho môi trường cần deploy. Giá trị là HTTPS origin của backend, ví dụ `https://api.example.com`. Vercel chuyển `/api/*` sang cùng đường dẫn trên backend. Để phân tích thật, dùng backend đã nạp checkpoint theo [hướng dẫn backend CPU](backend/api/README.md#chạy-và-triển-khai-cpu). Endpoint `/api/health` của [backend Vercel hiện có](https://ai-scam-ute-backend.vercel.app/api/health) xác nhận máy chủ phản hồi. Kiểm tra thêm `POST /api/analyze` với một mẫu hợp lệ để xác nhận suy luận.
 
-Từ gốc repo, chạy các lệnh sau bằng tài khoản có quyền deploy vào hai project trên. Có thể chỉ deploy phần đã sửa.
+Khi sẵn sàng, vào **Deployments → Create Deployment** và chọn commit trên `main`. Nếu deploy bằng CLI từ checkout `main`, chạy `npx vercel --cwd frontend deploy --prod` và chọn đúng project `ai-scam-ute` nếu CLI hỏi. [Tạo deployment từ Git ref](https://vercel.com/docs/git#creating-a-deployment-from-a-git-reference) · [Vercel CLI](https://vercel.com/docs/cli/deploy)
 
-```bash
-npx vercel --cwd backend deploy --prod --project ai-scam-ute-backend --yes
-BACKEND_URL=https://ai-scam-ute-backend.vercel.app npx vercel --cwd frontend deploy --prod --project ai-scam-ute --yes
-```
-
-Frontend đã có `BACKEND_URL` cho Production và Preview. Khi đổi địa chỉ backend, cập nhật biến đó trên Vercel và trong lệnh deploy frontend. [`frontend/vercel.mjs`](frontend/vercel.mjs) chuyển `/api/*` từ tên miền web sang backend. [Vercel CLI](https://vercel.com/docs/cli/deploy) · [Cấu hình Vercel](https://vercel.com/docs/project-configuration/vercel-ts)
-
-Sau khi deploy, mở web bằng cửa sổ ẩn danh và thử chọn ảnh hoặc video. Để kiểm tra tuyến API qua frontend, chạy `curl --fail https://ai-scam-ute.vercel.app/api/health`. Kết quả mong đợi là `{"status": "ok"}`.
+Sau khi deploy, mở [web AI-Scam](https://ai-scam-ute.vercel.app), kiểm tra `/api/health` trên tên miền web rồi thử tải một tệp hoặc bật mic để xác nhận tuyến phân tích.
 
 ## Kết quả thử mô hình trên clip mẫu
 
