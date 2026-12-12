@@ -1,1 +1,3 @@
-/checkpoints/
+/checkpoints/*
+!/checkpoints/vi_whisper_probe.joblib
+!/checkpoints/vi_scam_text_probe.joblib

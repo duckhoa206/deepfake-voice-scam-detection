@@ -15,6 +15,8 @@ MODELS_DIR = Path(__file__).resolve().parent
 FACE = "dima806/deepfake_vs_real_image_detection"
 AASIST = "clovaai/aasist"
 WHISPER = "openai/whisper-base"
+VI_PROBE = "vi_whisper_probe.joblib"
+SCAM_TEXT_PROBE = "vi_scam_text_probe.joblib"
 AASIST_PATHS = {
     "AASIST-L.conf": "config/AASIST-L.conf",
     "AASIST-L.pth": "models/weights/AASIST-L.pth",
@@ -66,6 +68,13 @@ def provision():
     manifests = {}
     for filename in ("face-checkpoint.json", "voice-checkpoints.json"):
         manifests.update(json.loads((MODELS_DIR / filename).read_text(encoding="utf-8")))
+
+    for name in (VI_PROBE, SCAM_TEXT_PROBE):
+        probe = manifests.pop(name, {})
+        if probe.get("sha256"):
+            if not matches(MODELS_DIR / "checkpoints" / name, probe["sha256"]):
+                raise RuntimeError(f"Missing or invalid local checkpoint: {name}")
+            print(f"Verified local checkpoint {name}")
 
     for repo, spec in manifests.items():
         revision = spec["revision"]

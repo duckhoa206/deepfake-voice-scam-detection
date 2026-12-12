@@ -12,6 +12,8 @@
 !models/voice-checkpoints.json
 !models/checkpoints/
 models/checkpoints/*
+!models/checkpoints/vi_whisper_probe.joblib
+!models/checkpoints/vi_scam_text_probe.joblib
 !models/checkpoints/clovaai/
 !models/checkpoints/clovaai/aasist/
 !models/checkpoints/clovaai/aasist/*/

@@ -3,7 +3,7 @@ import AnalysisDetails, { describeReason } from "./AnalysisDetails";
 import MicSignal from "./MicSignal";
 import { createLiveAnalysisQueue } from "./liveAnalysis";
 import {
-  createMicrophoneLevel, micMaxSegmentMs, micSilenceMs, monitorMicrophone, openMicrophoneMeter,
+  createMicrophoneLevel, micMaxSegmentMs, micSilenceMs, monitorMicrophone, openMicrophoneMeter, prepareMicrophoneCapture,
   terminalMicResults,
 } from "./liveAudio";
 import { monitorCamera, terminalCameraResults } from "./liveVideo";
@@ -198,7 +198,8 @@ export default function LiveCamera() {
       setMicStatus("Hãy mở trang qua HTTPS hoặc localhost để sử dụng mic.");
       return;
     }
-    if (typeof MediaRecorder !== "function" || typeof OfflineAudioContext !== "function") {
+    if (typeof OfflineAudioContext !== "function"
+        || (typeof MediaRecorder !== "function" && typeof AudioWorkletNode !== "function")) {
       setMicStatus("Trình duyệt này chưa hỗ trợ ghi và xử lý âm thanh trực tiếp. Hãy thử trình duyệt khác.");
       return;
     }
@@ -210,7 +211,10 @@ export default function LiveCamera() {
     setMicReceipt("");
     setMicStatus("Đang chờ quyền sử dụng mic…");
     try {
-      current.stream = await media.getUserMedia({ audio: true, video: false });
+      current.stream = await media.getUserMedia({
+        audio: { channelCount: { ideal: 1 }, echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+        video: false,
+      });
       if (micSession.current !== current) {
         release(current.stream);
         return;
@@ -227,11 +231,14 @@ export default function LiveCamera() {
     }
 
     current.readLevel = createMicrophoneLevel(current.stream, current.audioContext, current.controller.signal);
+    const startPcm = await prepareMicrophoneCapture(current.stream, current.audioContext, current.controller.signal);
+    if (micSession.current !== current) return;
     setMic("on");
     setMicStatus("");
     await monitorMicrophone(current.stream, current.controller.signal, {
       analyze,
       readLevel: current.readLevel,
+      startPcm,
       onPhase(phase, segment) {
         if (micSession.current !== current) return;
         setMicProgress(`${micPhases[phase]} ${segment}…`);

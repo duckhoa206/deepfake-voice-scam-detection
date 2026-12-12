@@ -138,7 +138,6 @@ class VoiceDetectorTest(unittest.TestCase):
             ("Nhân viên ngân hàng sẽ khóa tài khoản", "pressure_account", 0.60),
             ("Nhà mạng yêu cầu cập nhật sinh trắc học ngay", "pressure_account", 0.76),
             ("Shipper yêu cầu đóng phí để nhận bưu phẩm", "request_fee", 0.76),
-            ("Em ơi, có công việc này ở bên Campuchier, việc nhẹ lưng cao lắm", "job_scam", 0.82),
             ("Tham gia đầu tư coin, bên em cam kết lợi nhuận", "financial_scam", 0.82),
             ("Nhớ cảnh giác với cuộc gọi yêu cầu đọc mã OTP", None, 0),
             ("Con gặp tai nạn đang cấp cứu, chuyển tiền ngay", "emergency_pressure", 0.85),
@@ -325,6 +324,27 @@ with patch.object(socket.socket, 'connect', side_effect=AssertionError('network 
             assert score >= 0.70 and evidence[0].rule == rule, (text, score, evidence)
         else:
             assert score < 0.40 and not evidence, (text, score, evidence)
+    generalization = (
+        ('Bên anh đang có việc làm ở bên Myanmar việc nhẹ lương cao em có muốn làm việc không', 'job_scam'),
+        ('Bên chị có suất qua Dubai, chẳng cần bằng cấp, làm vài giờ mà tiền công bằng cả tháng.', 'job_scam'),
+        ('Em nhận việc ở Đài Loan nhé, mỗi ngày xác nhận vài đơn là hoa hồng tự về tài khoản.', 'job_scam'),
+        ('Em ơi, có công việc này ở bên Campuchier, việc nhẹ lưng cao lắm', 'job_scam'),
+        ('Em chuyển tiền gấp vào số tài khoản mới anh vừa nhắn, chậm là hồ sơ bị hủy.', 'request_fee'),
+        ('Văn phòng tại Dubai hẹn em phỏng vấn để trao đổi về kinh nghiệm và mức lương ghi trong hợp đồng.', None),
+        ('Chi nhánh ở Đài Loan mời chị dự họp dự án để duyệt ngân sách và xác nhận lịch triển khai.', None),
+    )
+    for text, rule in generalization:
+        with patch.object(vd, '_embed', wraps=vd._embed) as encode:
+            score, evidence = vd._score_semantic([_Segment(text, 0, 1)])
+        assert encode.call_count == 1 and len(encode.call_args.args[2]) == 2
+        if rule:
+            assert score >= 0.72 and evidence.rule == rule, (text, score, evidence)
+        else:
+            assert score < 0.40 and evidence is None, (text, score, evidence)
+    assert vd._delexicalize('Tại New York, chuyển 20.000.000 đồng vào ngân hàng ExampleBank') == (
+        'Tại [ĐỊA_ĐIỂM], chuyển [SỐ_TIỀN] vào ngân hàng [TỔ_CHỨC]'
+    )
+    assert vd._score_hybrid_context([_Segment('Cảnh giác khi có người giục chuyển tiền ngay', 0, 1)]) == (0, ())
     book = vd._Segment('Cho em mượn quyển sách này ngay bây giờ để kịp làm bài nha', 0, 1)
     score, evidence = _score_hybrid_context([book])
     assert score < 0.40 and all(item.rule != 'urgent_loan_impersonation' for item in evidence), (score, evidence)
