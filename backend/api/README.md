@@ -1,22 +1,63 @@
 # API
 
-[`health.py`](health.py) xử lý `GET /api/health` và trả `{"status":"ok"}`. [`analyze.py`](analyze.py) xử lý `POST /api/analyze` trên Vercel và thông qua [server local](../server.py).
+[Health](health.py) trả `GET /api/health` → `{"status":"ok"}`. [Analyze](analyze.py) nhận `POST /api/analyze` với `Content-Type: application/json` và body tối đa 4 MiB.
 
-## `POST /api/analyze`
+## Request và response
 
-Gửi JSON với `media_type` là `image` hoặc `video` và `frames` là mảng JPEG mã hóa base64, bỏ tiền tố `data:`. Gửi một ảnh hoặc tối đa sáu khung hình video, mỗi khung hình có cạnh dài tối đa 768 px. Giới hạn request là 4 MiB. Ví dụ dưới đây rút gọn phần dữ liệu base64.
+| Đầu vào | Ví dụ request rút gọn | Ví dụ kết quả |
+| --- | --- | --- |
+| WAV tiếng Việt có yêu cầu đọc OTP | `{"media_type":"audio","audio_wav":"<WAV base64>","source_sample_rate_hz":48000}` | `200 analyzed`, F = `null`, V = 0,12, C = 0,90, R = 0,90, `request_otp` |
+| WAV giọng tổng hợp, lời thoại trung tính | `{"media_type":"audio","audio_wav":"<WAV base64>"}` | `200 analyzed`, F = `null`, V = 0,84, C = 0, R = 0,84 |
+| Video có tiếng | `{"media_type":"video","frames":["<JPEG 1>","<JPEG 2>"],"audio_wav":"<WAV base64>"}` | `200 analyzed`, F = 0,20, V = 0,35, C = 0,55, R = 0,55 |
+| Ảnh hoặc video cũ không tiếng | `{"frames":["<JPEG base64>"]}`, `{"media_type":"image","frames":[...]}` hoặc `{"media_type":"video","frames":[...]}` | `200`, `{"status":"analyzed","score":0.78,"risk_level":"high"}` |
+| WAV sai hoặc base64 hỏng | `{"media_type":"audio","audio_wav":"!!!"}` | `400`, `{"status":"invalid_media"}` |
+
+Các điểm trên minh họa schema. V là `voice_fake_score`, F là `face_fake_score`, C là `scam_intent_score` và R là `score`.
+
+- Gửi base64 chuẩn, bỏ tiền tố `data:`. WAV phải là PCM16 little-endian, mono hoặc stereo, 8–48 kHz, tối đa 30 giây. Để vừa giới hạn body khi gửi kèm hình, frontend nên chuyển về mono 16 kHz. Chỉ gửi `source_sample_rate_hz` khi biết tần số gốc.
+- Ảnh nhận một JPEG. Video nhận từ một đến sáu JPEG và cần ít nhất hai khung đủ chất lượng để chấm hình. Cạnh dài tối đa 768 px. Khung đủ chất lượng có cạnh ngắn từ 160 px và có chênh lệch độ sáng. Request chỉ có `frames` dùng quy tắc ảnh nếu có một khung và quy tắc video nếu có nhiều khung.
+- Điểm hình là trung bình của giá trị trung bình và giá trị lớn nhất trong các khung hợp lệ. Với WAV hoặc video có tiếng, API lấy điểm lớn nhất trong các nhánh có kết quả. `risk_level` là `high` từ 0,70, `uncertain` từ 0,40 và `low` dưới 0,40.
+
+Ví dụ response đầy đủ cho request có audio.
 
 ```json
-{"media_type":"image","frames":["<JPEG base64>"]}
+{
+  "status": "analyzed",
+  "risk_level": "high",
+  "score": 0.9,
+  "face_fake_score": null,
+  "voice_fake_score": 0.12,
+  "scam_intent_score": 0.9,
+  "branches": {"face": "absent", "voice": "ok", "context": "ok"},
+  "reason_codes": ["request_otp"],
+  "evidence": [{"rule": "request_otp", "start_s": 2.1, "end_s": 6.4}]
+}
 ```
 
-| HTTP | Phản hồi | Khi nào xảy ra |
+Mỗi nhánh có trạng thái `ok`, `absent`, `insufficient_quality` hoặc `model_unavailable`. Điểm của nhánh khác `ok` là `null`. `reason_codes` và `evidence` mô tả các quy tắc ngữ cảnh khớp. Mốc thời gian tính theo giây trên tệp gốc.
+
+| HTTP | `status` | Điều kiện |
 | --- | --- | --- |
-| `200` | `{"status":"insufficient_quality"}` | Ảnh hoặc video có quá ít khung hình đủ độ phân giải và có chênh lệch độ sáng |
-| `503` | `{"status":"model_unavailable"}` | Tệp qua bước kiểm tra đầu vào, mô hình chưa được kết nối |
-| `400` hoặc `415` | `{"status":"invalid_media"}` | JSON, định dạng hoặc nội dung khung hình sai |
-| `413` | `{"status":"payload_too_large"}` | Request vượt giới hạn |
+| 200 | `analyzed` | Có điểm từ ít nhất một nhánh |
+| 200 | `insufficient_quality` | Thiếu điểm do chất lượng hoặc phương thức đầu vào |
+| 400 | `invalid_media` | JSON, trường dữ liệu, base64, JPEG hoặc WAV không hợp lệ |
+| 413 | `payload_too_large` | Body vượt 4 MiB |
+| 415 | `invalid_media` | Content-Type khác `application/json` |
+| 503 | `model_unavailable` | Không nhánh nào có điểm và có ít nhất một lỗi mô hình |
+| 503 | `busy` | Server đã dùng hết số lượt phân tích đồng thời |
 
-Khi tích hợp mô hình, giao diện hỗ trợ phản hồi `200` dạng `{"status":"analyzed","risk":"high"}` với `risk` là `high`, `uncertain` hoặc `low`. Backend chỉ trả các giá trị này khi có kết quả phân tích.
+Với request có audio, `insufficient_quality` và `model_unavailable` trả schema đầy đủ với `score` và `risk_level` là `null`. Request cũ chỉ có hình giữ schema cũ, gồm `status`, `score` và `risk_level` khi có điểm, hoặc chỉ `status` trong các trường hợp thiếu điểm.
 
-Xem [hướng dẫn backend](../README.md) để chạy thử API hiện tại.
+## Chạy và triển khai CPU
+
+Chạy theo [hướng dẫn ở gốc repo](../../README.md). Server đọc `HOST` (mặc định `127.0.0.1`), `PORT` (mặc định `8000`) và `MAX_CONCURRENCY` (mặc định `1`). `--port` ưu tiên hơn `PORT`. Server nạp checkpoint trước khi phục vụ HTTP. Dùng `PREWARM_MODELS=0` để nạp ở request đầu tiên.
+
+Chuẩn bị bundle đã kiểm tra SHA-256 trong `models/checkpoints/` theo [bản thiết kế](../../docs/superpowers/plans/2026-12-12-voice-detector.md#4-chuẩn-bị-checkpoint-và-chạy-offline). Bundle gồm AASIST-L, Whisper tiny và checkpoint hình dima806. Git bỏ qua thư mục checkpoint, vì vậy bước build trên CI cần lấy bundle từ kho artifact trước. Image chạy offline và đặt `HOST=0.0.0.0`.
+
+```bash
+docker build -t ai-scam-backend .
+docker run --rm --cpus 2 --memory 4g -p 8000:8000 ai-scam-backend
+curl --fail http://127.0.0.1:8000/api/health
+```
+
+Trỏ `BACKEND_URL` của Vercel Preview tới HTTPS origin của container. [Rewrite Vercel](../../frontend/vercel.mjs) và [proxy Vite](../../frontend/vite.config.js) đều giữ đường dẫn `/api`.

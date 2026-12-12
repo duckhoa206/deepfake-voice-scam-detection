@@ -1,12 +1,16 @@
-"""Validate submitted JPEG frames and analyze their deepfake risk."""
+"""Analyze JPEG frames, PCM16 audio, or both."""
 
+import base64
+from dataclasses import asdict
 import json
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
+from math import isfinite
 from statistics import mean
 
 from src.detector import predict_frame
 from src.media import check_media
+from src.voice_detector import analyze_voice
 
 
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
@@ -25,6 +29,93 @@ def send_json(request, status, result):
     request.wfile.write(body)
 
 
+def fuse_scores(face, voice, context, *, branches=None, reason_codes=(), evidence=()):
+    """Combine available branch scores and retain the branch outcomes."""
+    scores = {"face": face, "voice": voice, "context": context}
+    states = {}
+    for name, score in scores.items():
+        valid = score is not None and isfinite(score) and 0 <= score <= 1
+        state = (branches or {}).get(name, "ok" if valid else "absent")
+        if state == "ok" and not valid:
+            state = "model_unavailable"
+        states[name] = state
+        scores[name] = score if state == "ok" else None
+
+    score = max((value for value in scores.values() if value is not None), default=None)
+    if score is None:
+        status = ("model_unavailable" if "model_unavailable" in states.values()
+                  else "insufficient_quality")
+        risk_level = None
+    else:
+        status = "analyzed"
+        if score >= HIGH_RISK_THRESHOLD:
+            risk_level = "high"
+        elif score >= UNCERTAIN_RISK_THRESHOLD:
+            risk_level = "uncertain"
+        else:
+            risk_level = "low"
+
+    return {
+        "status": status,
+        "risk_level": risk_level,
+        "score": score,
+        "face_fake_score": scores["face"],
+        "voice_fake_score": scores["voice"],
+        "scam_intent_score": scores["context"],
+        "branches": states,
+        "reason_codes": list(reason_codes) if states["context"] == "ok" else [],
+        "evidence": [asdict(item) for item in evidence] if states["context"] == "ok" else [],
+    }
+
+
+def _score_face(request, frames):
+    if not frames:
+        return None, "insufficient_quality"
+    try:
+        scores = [predict_frame(frame) for frame in frames]
+    except Exception as exc:
+        request.log_error("Detector unavailable: %s", exc)
+        return None, "model_unavailable"
+    score = (1 - PEAK_SCORE_WEIGHT) * mean(scores) + PEAK_SCORE_WEIGHT * max(scores)
+    return score, "ok"
+
+
+def _analyze(request, payload):
+    if not isinstance(payload, dict):
+        raise ValueError("expected a JSON object")
+    if "media_type" not in payload and isinstance(payload.get("frames"), list):
+        media_type = "image" if len(payload["frames"]) == 1 else "video"
+        payload = {**payload, "media_type": media_type}
+    media_type = payload.get("media_type")
+    has_audio = "audio_wav" in payload
+    if (media_type == "audio" and ("frames" in payload or not has_audio)
+            or has_audio and media_type not in ("audio", "video")
+            or "source_sample_rate_hz" in payload and not has_audio):
+        raise ValueError("invalid media fields")
+    frames = None if media_type == "audio" else check_media(payload, return_frames=True)
+    if has_audio:
+        encoded_wav = payload["audio_wav"]
+        if not isinstance(encoded_wav, str) or not encoded_wav:
+            raise ValueError("expected a base64 WAV")
+        source_rate = payload.get("source_sample_rate_hz")
+        if "source_sample_rate_hz" in payload and type(source_rate) is not int:
+            raise ValueError("expected an integer source sample rate")
+        wav = base64.b64decode(encoded_wav, validate=True)
+        voice = analyze_voice(wav, source_sample_rate_hz=source_rate)
+        face_score, face_state = (None, "absent") if frames is None else _score_face(request, frames)
+        return fuse_scores(
+            face_score, voice.voice_fake_score, voice.scam_intent_score,
+            branches={"face": face_state, **voice.branches},
+            reason_codes=voice.reason_codes, evidence=voice.evidence,
+        )
+
+    face_score, face_state = _score_face(request, frames)
+    result = fuse_scores(face_score, None, None, branches={"face": face_state})
+    if result["status"] == "analyzed":
+        return {key: result[key] for key in ("status", "score", "risk_level")}
+    return {"status": result["status"]}
+
+
 def handle_analysis(request):
     if request.headers.get_content_type() != "application/json":
         send_json(request, HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"status": "invalid_media"})
@@ -32,40 +123,21 @@ def handle_analysis(request):
 
     try:
         length = int(request.headers.get("Content-Length", ""))
-        if length <= 0:
-            raise ValueError("invalid request length")
         if length > MAX_REQUEST_BYTES:
             send_json(request, HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"status": "payload_too_large"})
             return
-        frames = check_media(json.loads(request.rfile.read(length)), return_frames=True)
-    except (ValueError, RecursionError):
+        if length <= 0 or request.headers.get("Transfer-Encoding"):
+            raise ValueError("invalid request length")
+        body = request.rfile.read(length)
+        if len(body) != length:
+            raise ValueError("incomplete request body")
+        result = _analyze(request, json.loads(body))
+    except (ValueError, RecursionError, TimeoutError):
         send_json(request, HTTPStatus.BAD_REQUEST, {"status": "invalid_media"})
         return
 
-    if not frames:
-        send_json(request, HTTPStatus.OK, {"status": "insufficient_quality"})
-        return
-
-    try:
-        scores = [predict_frame(frame) for frame in frames]
-    except Exception as exc:
-        request.log_error("Detector unavailable: %s", exc)
-        send_json(request, HTTPStatus.SERVICE_UNAVAILABLE, {"status": "model_unavailable"})
-        return
-
-    score = (1 - PEAK_SCORE_WEIGHT) * mean(scores) + PEAK_SCORE_WEIGHT * max(scores)
-    if score >= HIGH_RISK_THRESHOLD:
-        risk_level = "high"
-    elif score >= UNCERTAIN_RISK_THRESHOLD:
-        risk_level = "uncertain"
-    else:
-        risk_level = "low"
-
-    send_json(request, HTTPStatus.OK, {
-        "status": "analyzed",
-        "score": score,
-        "risk_level": risk_level,
-    })
+    status = HTTPStatus.SERVICE_UNAVAILABLE if result["status"] == "model_unavailable" else HTTPStatus.OK
+    send_json(request, status, result)
 
 
 class handler(BaseHTTPRequestHandler):
