@@ -2,16 +2,13 @@
 
 - Frontend React + Vite nằm trong `frontend/`. Backend Python nằm trong `backend/`.
 - Dùng lệnh trong [README.md](README.md) để chạy và kiểm tra dự án.
+- Xem [bảng phân công](README.md#phân-công-nhóm) để biết người phụ trách frontend, backend, dataset và mô hình.
 
-## Phân vai khi đề yêu cầu xây dựng và deploy một sản phẩm
+## Cách Codex làm việc trong repo
 
-Agent chính đọc yêu cầu và chốt luồng demo với người phụ trách. Trước khi giao việc song song, thống nhất endpoint, ví dụ request, phản hồi thành công và phản hồi lỗi.
+Codex có thể dùng subagent trong phiên làm việc với Khoa khi có đầu việc độc lập, chẳng hạn đối chiếu một bài báo hoặc kiểm tra hợp đồng API. Chọn phạm vi theo yêu cầu cụ thể của phiên. Trách nhiệm phát triển và bàn giao từng phần thuộc về thành viên ghi trong bảng phân công nhóm.
 
-| Vai trò | Phạm vi sửa | Việc cần bàn giao |
-| --- | --- | --- |
-| Subagent 1 · Backend | `backend/` | Xử lý logic, dữ liệu và API theo hợp đồng đã chốt. Kiểm tra một đầu vào hợp lệ và một trường hợp lỗi. |
-| Subagent 2 · Frontend | `frontend/` | Dựng luồng nhập liệu, gửi yêu cầu và hiển thị kết quả hoặc lỗi. Dùng dữ liệu mẫu theo hợp đồng khi chờ API. |
-
-Mỗi subagent ghi lại tệp đã sửa, lệnh kiểm tra, kết quả và vấn đề còn vướng. Nếu cần đổi hợp đồng API hoặc sửa ngoài phạm vi, báo agent chính để phối hợp. Agent chính kiểm tra diff, nối frontend với API thật và chạy luồng demo từ đầu đến cuối.
-
-Agent chính điều phối thay đổi cấu hình deploy. Giữ cách gọi `/api` nhất quán giữa proxy Vite ở local và rewrite trên Vercel. Khi có link deploy thử, kiểm tra luồng chính từ chính link đó trước khi chốt bản nộp.
+- Khi đổi API, cập nhật [hợp đồng API](backend/api/README.md) với ví dụ đầu vào hợp lệ, phản hồi thành công và trường hợp lỗi. Kiểm tra cả nơi gửi lẫn nơi nhận.
+- Luồng MVP dùng webcam thật hoặc camera ảo trên trình duyệt. Khi kiểm tra, phân biệt kết quả suy luận, hình ảnh chưa đủ chất lượng và mô hình chưa sẵn sàng.
+- Sau khi sửa, chạy kiểm tra ở phần bị ảnh hưởng và thử luồng tích hợp. Ghi rõ lệnh, kết quả, điều kiện kiểm thử và phần cần người dùng thử trên thiết bị thật.
+- Giữ đường dẫn `/api` nhất quán giữa proxy Vite ở local và rewrite trên Vercel. Khi được yêu cầu deploy, kiểm tra lại luồng chính từ URL đã triển khai.

@@ -1,5 +1,7 @@
 # Backend
 
+**Phụ trách** Quân. Phối hợp với Khoa về hợp đồng API và với Thạch về đầu vào, đầu ra của mô hình. [Bảng phân công](../README.md#phân-công-nhóm) · [Thư mục mô hình](../models/README.md)
+
 Backend Python nhận yêu cầu từ frontend và trả kết quả qua API.
 
 - [`api/`](api/README.md) chứa các endpoint mà frontend gọi.

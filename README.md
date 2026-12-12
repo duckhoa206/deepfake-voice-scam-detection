@@ -1,15 +1,27 @@
 # AI-Scam | Hackathon UTE
 
-AI-Scam là dự án web thuộc nhánh Anti-Scam của [đề thi Hackathon UTE 2026](docs/%C4%91%E1%BB%81%20thi.pdf). Luồng MVP dành cho người nhận ảnh hoặc video nghi giả mạo người thân để yêu cầu chuyển tiền. Người dùng chọn tệp, xem mức độ nghi vấn hoặc thông báo chưa đủ chất lượng, rồi gọi lại theo số quen thuộc để xác minh.
+AI-Scam là dự án web thuộc nhánh Anti-Scam của [đề thi Hackathon UTE 2026](docs/%C4%91%E1%BB%81%20thi.pdf).
 
-Giao diện và API đã có luồng chọn tệp và kiểm tra chất lượng đầu vào. Với tệp vượt qua bước kiểm tra, API trả `model_unavailable` trong lúc nhóm thử và chọn mô hình. Phạm vi MVP chỉ phân tích phần hình ảnh của tệp có sẵn.
+## MVP
 
-| Phần | Thư mục | Công nghệ |
-| --- | --- | --- |
-| Frontend | [`frontend/`](frontend/README.md) | React + Vite |
-| Backend | [`backend/`](backend/README.md) | Python + Pillow |
+Web phân tích luồng video trực tiếp và hiển thị cảnh báo nghi vấn deepfake ngay trong phiên. Khi hình ảnh chưa đủ chất lượng để đánh giá, web thông báo cho người dùng. Trong tình huống nghi giả mạo người thân để yêu cầu chuyển tiền, cảnh báo hướng dẫn người dùng gọi lại theo số quen thuộc để xác minh.
 
-## Chạy trên máy
+Nhóm sẽ kiểm thử trực tiếp với người tham gia và thiết bị thật, gồm một phiên có hình ảnh thật và một phiên mô phỏng giả mạo. Nguồn video trực tiếp và cách kết nối với web sẽ được nhóm chốt sau.
+
+**Hiện trạng** Bản đang chạy trên Vercel là nguyên mẫu kiểm tra tệp. API kiểm tra chất lượng đầu vào và trả `model_unavailable` với tệp đủ chất lượng. Phân tích video trực tiếp thuộc MVP đang xây dựng.
+
+## Phân công nhóm
+
+| Thành viên | Phụ trách | Thư mục | Phạm vi |
+| --- | --- | --- | --- |
+| **Khoa** | Frontend | [`frontend/`](frontend/README.md) | Thiết kế và triển khai giao diện web bằng React + Vite, kết nối giao diện với API. |
+| **Quân** | Backend | [`backend/`](backend/README.md) | Xây dựng API Python và tích hợp mô hình vào hệ thống. |
+| **Hoàng** | Dataset | [`data/`](data/README.md) | Tìm nguồn, chuẩn bị và kiểm tra dữ liệu cho mô hình. |
+| **Thạch** | Model và AI cốt lõi | [`models/`](models/README.md) | Lựa chọn, thử nghiệm và đánh giá mô hình AI. |
+
+[Thư mục `docs/`](docs/README.md) lưu tài liệu dùng chung. [Hợp đồng API hiện tại](backend/api/README.md) ghi định dạng dữ liệu giữa frontend và backend của bản thử nghiệm.
+
+## Chạy nguyên mẫu hiện tại trên máy
 
 Cần Node.js 22.12 trở lên, npm và Python 3.11 trở lên. Dùng hai terminal, mỗi terminal bắt đầu từ gốc repo.
 
@@ -62,12 +74,12 @@ Frontend đã có `BACKEND_URL` cho Production và Preview. Khi đổi địa ch
 
 Sau khi deploy, mở web bằng cửa sổ ẩn danh và thử chọn ảnh hoặc video. Để kiểm tra tuyến API qua frontend, chạy `curl --fail https://ai-scam-ute.vercel.app/api/health`. Kết quả mong đợi là `{"status": "ok"}`.
 
-## Thử mô hình
+## Kết quả thử mô hình trên clip mẫu
 
 Đã chạy EfficientNet-B7 ONNX của Sense qua ONNX Runtime CPU trên ba cặp video gốc và video hoán đổi khuôn mặt từ SWAN-DF. Mỗi clip lấy sáu khung hình rải đều, nén JPEG như luồng web, rồi đưa vào mô hình theo tiền xử lý của tác giả. Trọng số phát hành trả 1.000 giá trị cho mỗi khung hình, trong khi mã suy luận của tác giả xử lý đầu ra như một điểm nghi vấn duy nhất. Chưa có ánh xạ được xác nhận giữa 1.000 giá trị và nhãn deepfake, nên ứng viên này chưa được tích hợp. [Trọng số Sense](https://github.com/sense-opensource/sense-deepfake-detector/releases/tag/v1.0.0) · [Mã suy luận Sense](https://github.com/sense-opensource/sense-deepfake-detector/blob/main/app.py) · [Mẫu SWAN-DF](https://swan-df.github.io/#swandf)
 
-## Chuẩn bị demo
+## Kiểm thử và demo MVP
 
-- Thử mô hình trên clip thật, clip deepfake đã biết nhãn và clip chất lượng thấp. Ưu tiên clip giống tình huống người thân nhờ chuyển tiền, có quyền sử dụng trong buổi thi.
-- Quay demo theo luồng chọn clip, xem kết quả và gọi lại theo số quen thuộc để xác minh.
+- Kiểm thử trên luồng video đang chạy của phiên thật và phiên mô phỏng deepfake. Kiểm tra cả trường hợp hình ảnh chưa đủ chất lượng.
+- Quay demo theo luồng bắt đầu phiên kiểm tra, xem cảnh báo khi video đang chạy và gọi lại theo số quen thuộc để xác minh.
 - Chuẩn bị link web, repo kèm README và video demo ngắn. Đối chiếu các đầu mục này với hướng dẫn nộp chính thức của BTC.
