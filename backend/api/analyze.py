@@ -111,6 +111,7 @@ def _analyze(request, payload):
             branches={"face": face_state, **voice.branches},
             reason_codes=voice.reason_codes, evidence=voice.evidence,
         )
+        result["voice_signal_score"] = voice.voice_signal_score
         if enhance_context:
             result["context_audio"] = voice.context_audio
         return result

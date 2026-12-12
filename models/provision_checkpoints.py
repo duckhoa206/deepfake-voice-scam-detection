@@ -15,6 +15,7 @@ MODELS_DIR = Path(__file__).resolve().parent
 FACE = "dima806/deepfake_vs_real_image_detection"
 AASIST = "clovaai/aasist"
 WHISPER = "openai/whisper-base"
+VI_PROBE = "vi_whisper_probe.joblib"
 AASIST_PATHS = {
     "AASIST-L.conf": "config/AASIST-L.conf",
     "AASIST-L.pth": "models/weights/AASIST-L.pth",
@@ -66,6 +67,12 @@ def provision():
     manifests = {}
     for filename in ("face-checkpoint.json", "voice-checkpoints.json"):
         manifests.update(json.loads((MODELS_DIR / filename).read_text(encoding="utf-8")))
+
+    probe = manifests.pop(VI_PROBE, None)
+    if probe is not None:
+        if not matches(MODELS_DIR / "checkpoints" / VI_PROBE, probe["sha256"]):
+            raise RuntimeError(f"Missing or invalid bundled checkpoint: {VI_PROBE}")
+        print(f"Verified bundled checkpoint {VI_PROBE}")
 
     for repo, spec in manifests.items():
         revision = spec["revision"]

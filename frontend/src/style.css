@@ -544,3 +544,28 @@ button:disabled { background: var(--panel-muted); color: var(--muted); cursor: d
 .live-results > div { margin-top: .75rem; }
 .live-results > div + div { padding-top: .75rem; border-top: 1px solid var(--line); }
 .live-results h3 { margin: 0; font-size: var(--text-body); }
+
+.live-history > ol {
+  max-height: 22rem;
+  overflow-y: auto;
+  margin: .5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-history li + li { border-top: 1px solid var(--line); }
+
+.live-history-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: .25rem .5rem;
+  padding: .6rem .25rem;
+}
+
+.live-history-entry time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.live-history-entry span { grid-column: 1 / -1; }
+.live-history summary { cursor: pointer; }
+.live-history summary strong::before { content: "+ "; color: var(--accent); }
+.live-history details[open] summary strong::before { content: "− "; }
+.live-history summary:focus-visible { outline-offset: -2px; }

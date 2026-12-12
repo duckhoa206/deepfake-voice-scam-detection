@@ -213,6 +213,7 @@ class VoiceDetectorTest(unittest.TestCase):
                 result = vd.analyze_voice(wav)
                 self.assertAlmostEqual(result.vi_probe_score, vd.expit(4.0))
                 self.assertAlmostEqual(result.voice_fake_score, expected)
+                self.assertAlmostEqual(result.voice_signal_score, 0.80 * vd.expit(4.0) + 0.18)
                 self.assertEqual(result.scam_intent_score, intent)
         self.assertEqual(model.generate.call_count, 2)
         self.assertFalse(encoder._forward_hooks)
