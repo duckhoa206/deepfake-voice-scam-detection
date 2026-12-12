@@ -103,11 +103,19 @@ def provision():
         manifests.update(json.loads((MODELS_DIR / filename).read_text(encoding="utf-8")))
 
     for repo, spec in manifests.items():
+        checksums = spec["sha256"]
+        if isinstance(checksums, str):
+            # Bundled artifacts have one checksum. Remote snapshots have a checksum per file.
+            if not matches(MODELS_DIR / "checkpoints" / repo, checksums):
+                raise RuntimeError(f"Missing or invalid bundled checkpoint: {repo}")
+            print(f"Verified bundled checkpoint {repo}")
+            continue
+
         revision = spec["revision"]
         checkpoint = MODELS_DIR / "checkpoints" / repo / revision
         checkpoint.mkdir(parents=True, exist_ok=True)
         try:
-            for name, expected in spec["sha256"].items():
+            for name, expected in checksums.items():
                 install_file(checkpoint / name, expected, sources(repo, revision, name))
         except RuntimeError as error:
             if repo != WHISPER:

@@ -49,6 +49,10 @@ Mở [127.0.0.1:5173](http://127.0.0.1:5173) hoặc địa chỉ Vite in ra. Ch�
 
 Cấu hình mặc định nhóm chọn là **Xception + YuNet, padding 0%, camera lấy một khung mỗi 500 ms**. Camera dùng điểm trực tiếp từng khung và ba mức baseline 0,40 / 0,70. [Hướng dẫn chạy thử Xception + YuNet](backend/api/README.md#chạy-thử-xception--yunet)
 
+## Thử bảo vệ cuộc gọi Meet
+
+Xem [cách cài tiện ích Chrome và chạy demo Meet](extension/README.md).
+
 ## Kiểm tra nhanh
 
 - Từ gốc repo, kiểm tra API bằng `curl --fail http://127.0.0.1:8000/api/health`. Kết quả là `{"status": "ok"}`.

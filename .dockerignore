@@ -12,6 +12,8 @@
 !models/voice-checkpoints.json
 !models/checkpoints/
 models/checkpoints/*
+!models/checkpoints/vi_whisper_probe.joblib
+!models/checkpoints/vi_scam_text_probe.joblib
 !models/checkpoints/clovaai/
 !models/checkpoints/clovaai/aasist/
 !models/checkpoints/clovaai/aasist/*/
@@ -20,6 +22,10 @@ models/checkpoints/*
 !models/checkpoints/openai/whisper-base/
 !models/checkpoints/openai/whisper-base/*/
 !models/checkpoints/openai/whisper-base/*/*
+!models/checkpoints/intfloat/
+!models/checkpoints/intfloat/multilingual-e5-small/
+!models/checkpoints/intfloat/multilingual-e5-small/*/
+!models/checkpoints/intfloat/multilingual-e5-small/*/*
 !models/checkpoints/dima806/
 !models/checkpoints/dima806/deepfake_vs_real_image_detection/
 !models/checkpoints/dima806/deepfake_vs_real_image_detection/*/

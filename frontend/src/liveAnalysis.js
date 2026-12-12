@@ -1,4 +1,5 @@
 const requestTimeoutMs = 15000;
+const deployedAudioTimeoutMs = 35000;
 const risks = new Set(["low", "uncertain", "high"]);
 
 export function waitForNextSample(ms, signal) {
@@ -18,7 +19,13 @@ async function requestAnalysis(payload, signal) {
   const request = new AbortController();
   const abort = () => request.abort();
   signal.addEventListener("abort", abort, { once: true });
-  const timeout = setTimeout(abort, requestTimeoutMs);
+  const timeoutMs = import.meta.env?.PROD && payload.media_type === "audio"
+    ? deployedAudioTimeoutMs : requestTimeoutMs;
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    abort();
+  }, timeoutMs);
   try {
     const response = await fetch("/api/analyze", {
       method: "POST",
@@ -26,7 +33,11 @@ async function requestAnalysis(payload, signal) {
       body: JSON.stringify(payload),
       signal: request.signal,
     });
-    const data = await response.json().catch(() => null);
+    if (response.status === 504) return { status: "timeout" };
+    const data = await response.json().catch(error => {
+      if (request.signal.aborted) throw error;
+      return null;
+    });
     const risk = data?.risk_level ?? data?.risk;
     if (response.ok && data?.status === "analyzed" && risks.has(risk)) return { ...data, risk };
     if (response.ok && data?.status === "insufficient_quality") return data;
@@ -38,6 +49,9 @@ async function requestAnalysis(payload, signal) {
       return { status: "unsupported" };
     }
     throw new Error("Unexpected analysis response");
+  } catch (error) {
+    if (timedOut && !signal.aborted) return { status: "timeout" };
+    throw error;
   } finally {
     clearTimeout(timeout);
     signal.removeEventListener("abort", abort);
