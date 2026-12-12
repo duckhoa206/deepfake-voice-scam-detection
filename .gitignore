@@ -9,8 +9,16 @@ node_modules/
 dist/
 .DS_Store
 
+
+# AI model weights & local environment
+models/checkpoints/
+.venv/
+.agent/
+.agents/
+
 # Dữ liệu và đầu ra thử nghiệm lưu cục bộ
 /data/raw/
 /data/processed/
 /models/checkpoints/
 /models/runs/
+
