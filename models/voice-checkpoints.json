@@ -41,5 +41,10 @@
     "format": "whisper-base-speech-mean-std-v1",
     "encoder_revision": "e37978b90ca9030d5170a5c07aadb050351a65bb",
     "sha256": "a1c9c8b059f98a32594957ee7a6816d901f3fe2489f559cf1dcd6c3fdb028b04"
+  },
+  "vi_scam_text_probe.joblib": {
+    "format": "e5-small-query-scam-v1",
+    "encoder_revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+    "sha256": "525a97ed805be858b9784c411b8d670bee0a5e18b15eb847adfc8bd69861a9fc"
   }
 }

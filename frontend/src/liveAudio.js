@@ -1,7 +1,11 @@
 import { encodeAudioWav } from "./audio.js";
 import { waitForNextSample } from "./liveAnalysis.js";
 
-const segmentMs = 4000;
+export const micSilenceMs = 1400;
+export const micMaxSegmentMs = 10000;
+const idleSegmentMs = 1200;
+const levelPollMs = 40;
+const initialRetryMs = 4000;
 const maxRetryMs = 30000;
 const enhanceContext = import.meta.env?.VITE_HARMOCHRONO === "1";
 export const terminalMicResults = new Set(["model_unavailable", "unsupported", "invalid_media", "payload_too_large", "capture_error"]);
@@ -28,7 +32,32 @@ export function openMicrophoneMeter(signal) {
   }
 }
 
-function recordSegment(stream, signal) {
+export function createMicrophoneLevel(stream, audioContext, signal) {
+  if (!audioContext || signal.aborted) return null;
+  let input;
+  try {
+    const analyser = audioContext.createAnalyser();
+    input = audioContext.createMediaStreamSource(stream);
+    input.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    signal.addEventListener("abort", () => input.disconnect(), { once: true });
+    return () => {
+      if (audioContext.state !== "running") return null;
+      analyser.getFloatTimeDomainData(samples);
+      const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+      return 20 * Math.log10(Math.max(rms, 1e-6));
+    };
+  } catch {
+    input?.disconnect();
+    return null;
+  }
+}
+
+export function hasMicrophoneSignal(decibels, active) {
+  return decibels >= (active ? -62 : -56);
+}
+
+function recordSegment(stream, signal, readLevel) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -36,10 +65,15 @@ function recordSegment(stream, signal) {
     const recorder = new MediaRecorder(stream);
     const chunks = [];
     let complete = false;
+    let idle = false;
     let timer;
+    let poll;
+    let heardSound = false;
+    let quietSince = null;
 
     function cleanup() {
       clearTimeout(timer);
+      clearInterval(poll);
       signal.removeEventListener("abort", abort);
       recorder.ondataavailable = recorder.onstop = recorder.onerror = null;
     }
@@ -55,6 +89,10 @@ function recordSegment(stream, signal) {
     };
     recorder.onstop = () => {
       cleanup();
+      if (idle) {
+        resolve(null);
+        return;
+      }
       if (!complete || !chunks.length) {
         reject(new Error("Incomplete audio segment"));
         return;
@@ -67,14 +105,39 @@ function recordSegment(stream, signal) {
       reject(new Error("Audio recording failed"));
     };
 
+    function finish() {
+      if (recorder.state !== "recording") return;
+      complete = true;
+      recorder.stop();
+    }
+
+    function checkLevel() {
+      const decibels = readLevel();
+      if (decibels === null) {
+        quietSince = null;
+        return;
+      }
+      if (hasMicrophoneSignal(decibels, heardSound)) {
+        heardSound = true;
+        quietSince = null;
+        return;
+      }
+      const now = performance.now();
+      quietSince ??= now;
+      if (heardSound && now - quietSince >= micSilenceMs) {
+        finish();
+      } else if (!heardSound && now - quietSince >= idleSegmentMs) {
+        // Keep a short lead-in without spending the next sentence's time limit on silence.
+        idle = true;
+        finish();
+      }
+    }
+
     signal.addEventListener("abort", abort, { once: true });
     try {
       recorder.start();
-      timer = setTimeout(() => {
-        if (recorder.state !== "recording") return;
-        complete = true;
-        recorder.stop();
-      }, segmentMs);
+      timer = setTimeout(finish, micMaxSegmentMs);
+      if (readLevel) poll = setInterval(checkLevel, levelPollMs);
     } catch (error) {
       cleanup();
       reject(error);
@@ -82,7 +145,7 @@ function recordSegment(stream, signal) {
   });
 }
 
-export async function monitorMicrophone(stream, signal, { analyze, onPhase, onResult }) {
+export async function monitorMicrophone(stream, signal, { analyze, onPhase, onResult, readLevel }) {
   const sourceRate = stream.getAudioTracks()[0]?.getSettings?.().sampleRate;
   const capture = new AbortController();
   const stopCapture = () => capture.abort();
@@ -97,8 +160,9 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
   // segment so a slow connection cannot build up a backlog of stale audio.
   const recording = (async () => {
     while (!capture.signal.aborted) {
+      const blob = await recordSegment(stream, capture.signal, readLevel);
+      if (!blob) continue;
       segmentNumber += 1;
-      const blob = await recordSegment(stream, capture.signal);
       latest = { blob, number: segmentNumber };
       notify?.();
     }
@@ -107,11 +171,11 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
     notify?.();
   });
 
-  let retryMs = segmentMs;
+  let retryMs = initialRetryMs;
   try {
     while (!signal.aborted) {
       if (!latest && !captureFailed) {
-        onPhase("recording", segmentNumber);
+        onPhase("recording", segmentNumber + 1);
         await new Promise(resolve => { notify = resolve; });
         notify = undefined;
       }
@@ -152,7 +216,7 @@ export async function monitorMicrophone(stream, signal, { analyze, onPhase, onRe
         await waitForNextSample(retryMs, signal);
         retryMs = Math.min(retryMs * 2, maxRetryMs);
       } else {
-        retryMs = segmentMs;
+        retryMs = initialRetryMs;
       }
     }
   } finally {

@@ -37,6 +37,12 @@ VI_PROBE_WEIGHT = 0.80
 BENIGN_INTENT_THRESHOLD = 0.30
 BENIGN_VOICE_SCORE_CAP = 0.69
 EMBEDDING = "intfloat/multilingual-e5-small"
+SCAM_TEXT_PROBE = "vi_scam_text_probe.joblib"
+SCAM_TEXT_FORMAT = "e5-small-query-scam-v1"
+SCAM_TEXT_TOPICS = (
+    "request_otp", "urgent_loan_impersonation", "job_scam",
+    "impersonate_authority", "request_fee", "financial_scam",
+)
 WHISPER_INITIAL_PROMPT = (
     "Cuộc gọi điện thoại tiếng Việt về ngân hàng, mã OTP, chuyển khoản, công an, xác minh tài khoản."
 )
@@ -389,7 +395,7 @@ def _transcribe(audio: _Audio, *, probe_result: list[float] | None = None) -> li
 
 
 _TOKEN = re.compile(r"\w+|[^\w\s]", re.UNICODE)
-_NEGATION = re.compile(r"\b(?:đừng|không được|tuyệt đối không)\b")
+_NEGATION = re.compile(r"\b(?:đừng|không được|tuyệt đối không|cảnh giác với)\b")
 _URGENCY = re.compile(r"\b(?:ngay|gấp|lập tức|tài khoản mới)\b")
 _OTP_VARIANTS = {
     ("ô", "tê", "pê"),
@@ -404,21 +410,41 @@ _RULES = (
      (("otp",),), 0.90),
     ("request_transfer", (("chuyển",), ("gửi",)), (("tiền",), ("khoản",)), 0.55),
 )
-_AUTHORITY = r"công an|cảnh sát|viện kiểm sát|tòa án|toà án"
+_AUTHORITY = r"công an|cảnh sát|viện kiểm sát|tòa án|toà án|vneid"
 _ACCOUNT_ACTION = r"khóa tài khoản|khoá tài khoản|cập nhật sinh trắc học"
 _FEE = r"đóng phí|nộp phí|thanh toán phí"
 _EMERGENCY = r"cấp cứu|tai nạn"
 _SECRECY = r"giữ bí mật|không nói với ai|không được nói với ai"
 _PAYMENT = rf"chuyển (?:tiền|khoản)|gửi tiền|{_FEE}|đóng viện phí|nộp viện phí"
+_LOAN_TOPIC = "urgent_loan_impersonation"
+_LOAN_REQUEST = re.compile(
+    r"\b(?:chuyển khoản|cho (?:anh|chị|em|mình|tớ|cháu|con|cô|chú) vay|"
+    r"(?:chuyển|gửi|bắn|ứng|vay|mượn|trả|đưa|xoay|cho vay)(?: \w+){0,5} "
+    r"(?:tiền|một khoản|khoản (?:này|đó)|(?:\d+|mấy|vài|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười) "
+    r"(?:triệu|trăm|nghìn|ngàn|đồng|tỷ))|"
+    r"(?:vay|mượn|ứng) (?:gấp |đỡ |hộ |giúp )?(?:một ít|ít tiền)|"
+    r"(?:gửi|đọc|cung cấp|cho biết|cho xin|xin)(?: \w+){0,4} "
+    r"(?:số tài khoản|thông tin tài khoản|số thẻ|mã otp|mã xác thực))\b"
+)
 _CONTEXT_RULES = tuple(
     (code, re.compile(rf"\b(?:{cue})\b"), re.compile(rf"\b(?:{companion})\b"), score)
     for code, cue, companion, score in (
         ("impersonate_authority", r"điều tra|lệnh bắt|rửa tiền|tạm giữ", _AUTHORITY, 0.80),
         ("pressure_account", _ACCOUNT_ACTION, r"ngân hàng|nhà mạng", 0.60),
         ("pressure_account", _ACCOUNT_ACTION, r"ngay|gấp|lập tức|nếu không|qua (?:link|đường dẫn)", 0.76),
-        ("request_fee", _FEE, r"ngân hàng|nhà mạng|shipper|giao hàng|(?:nhận )?bưu phẩm", 0.76),
+        ("request_fee", _FEE, r"ngân hàng|nhà mạng|điện lực|shipper|giao hàng|(?:nhận )?bưu phẩm", 0.76),
         ("emergency_pressure", _EMERGENCY, rf"{_PAYMENT}|{_SECRECY}", 0.85),
         ("demand_secrecy", _SECRECY, rf"{_AUTHORITY}|{_PAYMENT}|{_ACCOUNT_ACTION}", 0.80),
+        (_LOAN_TOPIC, r"cho (?:anh|chị|em|mình|tớ|cháu|con|cô|chú) (?:vay|mượn)|"
+         r"(?:vay|mượn|ứng) (?:đỡ |hộ |giúp )?(?:tiền|một khoản|một ít)",
+         r"cần gấp|đang kẹt|đang cần tiền|đổi số|tiền trong tài khoản|ngay bây giờ", 0.78),
+        # Keep common Vietnamese renderings and the Whisper confusions seen on calls.
+        ("job_scam", r"việc nhẹ (?:lương|lưng) cao",
+         r"campuchia|campuchier|cam pu chia|nước ngoài|online|tại nhà|đóng cọc|nộp phí", 0.82),
+        ("job_scam", r"tuyển cộng tác viên|làm nhiệm vụ|việc làm online|xuất khẩu lao động",
+         r"ứng tiền|đóng cọc|nộp phí|phí giữ chỗ|nạp tiền", 0.80),
+        ("financial_scam", r"cam kết (?:lợi nhuận|lãi)|bảo đảm (?:lời|lãi)|bao lỗ|nhân đôi vốn",
+         r"đầu tư|chứng khoán|cổ phiếu|tiền ảo|góp vốn|sàn|coin", 0.82),
     )
 )
 
@@ -443,8 +469,8 @@ def _clauses(segments: list[_Segment], *, keep_commas: bool = False):
 
 def _affirmed_matches(pattern: re.Pattern, text: str):
     for match in pattern.finditer(text):
-        prefix = text[:match.start()].rsplit(",", 1)[-1].split()
-        if not _NEGATION.search(" ".join(prefix[-4:])):
+        prefix = text[:match.start()].rsplit(",", 1)[-1]
+        if not _NEGATION.search(prefix):
             yield text.count(" ", 0, match.start()), text.count(" ", 0, match.end())
 
 
@@ -452,6 +478,8 @@ def _scenario_matches(segments: list[_Segment]):
     for clause in _clauses(segments, keep_commas=True):
         text = " ".join(word for word, _, _ in clause)
         for code, cue, companion, score in _CONTEXT_RULES:
+            if code == _LOAN_TOPIC and next(_affirmed_matches(_LOAN_REQUEST, text), None) is None:
+                continue
             companions = list(_affirmed_matches(companion, text))
             for first, last in _affirmed_matches(cue, text):
                 for other_first, other_last in companions:
@@ -473,21 +501,21 @@ def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Eviden
                 clause[i:i + 3] = [("otp", clause[i][1], clause[i + 2][2])]
         score = 0.0 if score is None else score
         text = " ".join(words)
-        urgency = _URGENCY.search(text)
+        warning = _NEGATION.search(text)
+        affirmed_words = text.count(" ", 0, warning.start()) if warning else len(words)
+        urgency = _URGENCY.search(" ".join(words[:affirmed_words]))
         urgency_bounds = (
             (text.count(" ", 0, urgency.start()), text.count(" ", 0, urgency.end()))
             if urgency else None
         )
-        for i in range(len(words)):
-            if _NEGATION.search(" ".join(words[max(0, i - 4):i])):
-                continue
+        for i in range(affirmed_words):
             for code, verbs, objects, base in _RULES:
                 for verb in verbs:
                     if tuple(words[i:i + len(verb)]) != verb:
                         continue
                     after_verb = i + len(verb)
                     # The object may start up to five words after the verb ends.
-                    for j in range(after_verb, min(len(words), after_verb + 5)):
+                    for j in range(after_verb, min(affirmed_words, after_verb + 5)):
                         for obj in objects:
                             end = j + len(obj)
                             if tuple(words[j:end]) != obj:
@@ -535,6 +563,10 @@ _BENIGN_CONTEXT = (
 )
 
 
+def _reference_texts():
+    return [text for _, text in _SEMANTIC_SCENARIOS] + list(_BENIGN_CONTEXT)
+
+
 def _embed(tokenizer, model, texts):
     import torch
 
@@ -547,8 +579,7 @@ def _embed(tokenizer, model, texts):
         return torch.nn.functional.normalize(pooled, dim=1)
 
 
-@cache
-def _load_embedding():
+def _load_e5():
     from transformers import AutoModel, AutoTokenizer
 
     directory = _verified_checkpoint(
@@ -559,8 +590,70 @@ def _load_embedding():
     model = AutoModel.from_pretrained(
         directory, local_files_only=True, use_safetensors=True,
     ).to("cpu").eval()
-    reference_texts = [text for _, text in _SEMANTIC_SCENARIOS] + list(_BENIGN_CONTEXT)
-    return tokenizer, model, _embed(tokenizer, model, reference_texts)
+    return tokenizer, model
+
+
+@dataclass(frozen=True)
+class _TextProbe:
+    anchors: np.ndarray
+    reference_anchors: np.ndarray
+    topics: tuple[str, ...]
+    weights: np.ndarray
+    offset: float
+    blend_weights: np.ndarray
+    blend_offset: float
+
+
+def _load_scam_text_probe(dimension: int) -> _TextProbe | None:
+    try:
+        manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        entry = manifest.get(SCAM_TEXT_PROBE)
+        if entry is None:
+            return None
+        revision = manifest[EMBEDDING]["revision"]
+        if entry["encoder_revision"] != revision or entry["format"] != SCAM_TEXT_FORMAT:
+            raise ValueError("incompatible scam text probe")
+        import joblib
+
+        with (CHECKPOINTS / SCAM_TEXT_PROBE).open("rb") as artifact:
+            if hashlib.file_digest(artifact, "sha256").hexdigest() != entry["sha256"]:
+                raise ValueError("scam text probe checksum mismatch")
+            artifact.seek(0)
+            probe = joblib.load(artifact)
+        if probe["format"] != SCAM_TEXT_FORMAT or probe["encoder_revision"] != revision:
+            raise ValueError("invalid scam text probe metadata")
+        anchors = np.asarray(probe["anchors"], dtype=np.float32)
+        reference_anchors = np.asarray(probe["reference_anchors"], dtype=np.float32)
+        topics = tuple(probe["topics"])
+        weights = np.asarray(probe["weights"], dtype=np.float32)
+        offset = float(probe["offset"])
+        blend_weights = np.asarray(probe["blend_weights"], dtype=np.float32)
+        blend_offset = float(probe["blend_offset"])
+        scenario_count = topics.index("normal")
+        if (anchors.shape != (len(topics), dimension)
+                or reference_anchors.shape != (len(_SEMANTIC_SCENARIOS) + len(_BENIGN_CONTEXT), dimension)
+                or set(topics[:scenario_count]) != set(SCAM_TEXT_TOPICS)
+                or any(topic != "normal" for topic in topics[scenario_count:])
+                or weights.shape != (dimension,) or not np.isfinite(weights).all()
+                or not np.isfinite(offset)
+                or blend_weights.shape != (2,) or not np.isfinite(blend_weights).all()
+                or not np.isfinite(blend_offset)
+                or not np.allclose(np.linalg.norm(anchors, axis=1), 1, atol=1e-4)
+                or not np.allclose(np.linalg.norm(reference_anchors, axis=1), 1, atol=1e-4)):
+            raise ValueError("invalid scam text probe vectors")
+        return _TextProbe(anchors, reference_anchors, topics, weights, offset, blend_weights, blend_offset)
+    except Exception:
+        LOG.exception("Scam text probe unavailable; using original semantic anchors")
+        return None
+
+
+@cache
+def _load_embedding():
+    tokenizer, model = _load_e5()
+    probe = _load_scam_text_probe(model.config.hidden_size)
+    if probe is not None:
+        return tokenizer, model, probe
+    return tokenizer, model, _embed(tokenizer, model, _reference_texts()).numpy()
 
 
 def _semantic_clauses(segments: list[_Segment]):
@@ -572,6 +665,42 @@ def _semantic_clauses(segments: list[_Segment]):
             yield text, clause
 
 
+def _text_vector_features(texts, vectors, anchors, topics, weights, offset):
+    # The bank stores scam anchors first, followed by benign anchors.
+    scenario_count = topics.index("normal")
+    similarities = np.einsum("bd,ad->ba", vectors, anchors)
+    # Requests for help or a tight schedule alone cannot provide a loan anchor.
+    lacks_loan_request = [not _LOAN_REQUEST.search(text) for text in texts]
+    loan_anchors = [topic == _LOAN_TOPIC for topic in topics]
+    similarities[np.ix_(lacks_loan_request, loan_anchors)] = -np.inf
+    best_anchor = similarities[:, :scenario_count].argmax(axis=1)
+    scam = similarities[np.arange(len(vectors)), best_anchor]
+    benign = similarities[:, scenario_count:].max(axis=1)
+    # E5 cosines are tightly clustered. A relative margin in percentage
+    # points gives the blend a feature on a similar scale to the probe logits.
+    return np.column_stack((vectors @ weights + offset, 100 * (scam - benign))), best_anchor
+
+
+def _score_text_vectors(texts, vectors: np.ndarray, probe: _TextProbe):
+    features, best_anchor = _text_vector_features(
+        texts, vectors, probe.anchors, probe.topics, probe.weights, probe.offset,
+    )
+    scores = expit(features @ probe.blend_weights + probe.blend_offset)
+    return scores, best_anchor
+
+
+def _score_reference_vectors(vectors, anchors):
+    similarities = np.einsum("bd,ad->ba", vectors, anchors)
+    scenario_count = len(_SEMANTIC_SCENARIOS)
+    scenario = similarities[:, :scenario_count].argmax(axis=1)
+    scam = similarities[np.arange(len(vectors)), scenario]
+    benign = similarities[:, scenario_count:].max(axis=1)
+    # Preserve scores for the existing high-similarity scenarios.
+    scores = np.clip((scam - benign - 0.01) / 0.023, 0.0, 0.95)
+    scores[scam < 0.88] = 0.0
+    return scores, scenario
+
+
 def _score_semantic(segments: list[_Segment]) -> tuple[float, Evidence | None]:
     candidates = list(_semantic_clauses(segments))
     if not candidates:
@@ -580,20 +709,28 @@ def _score_semantic(segments: list[_Segment]) -> tuple[float, Evidence | None]:
 
     with _embedding_lock:
         tokenizer, model, references = _load_embedding()
-    similarities = _embed(tokenizer, model, texts) @ references.T
-    if not similarities.isfinite().all():
-        raise ValueError("invalid context similarities")
-    scenario_count = len(_SEMANTIC_SCENARIOS)
-    scam, scenario = similarities[:, :scenario_count].max(dim=1)
-    benign = similarities[:, scenario_count:].max(dim=1).values
-    # E5 cosines tend to be high even for unrelated text. Require the scam
-    # example to be closer than benign examples before giving it weight.
-    margins = (scam - benign).masked_fill(scam < 0.88, 0.0)
-    best = int(margins.argmax())
-    score = min(0.95, max(0.0, (float(margins[best]) - 0.01) / 0.023))
-    if score == 0.0:
+    vectors = _embed(tokenizer, model, texts).numpy()
+    if not np.isfinite(vectors).all():
+        raise ValueError("invalid context embedding")
+    probe = references if isinstance(references, _TextProbe) else None
+    scores, scenario = _score_reference_vectors(vectors, probe.reference_anchors if probe else references)
+    best = int(scores.argmax())
+    score = float(scores[best])
+    code = _SEMANTIC_SCENARIOS[scenario[best]][0] if score > 0 else None
+    if probe is not None:
+        probe_scores, anchors = _score_text_vectors(texts, vectors, probe)
+        if not np.isfinite(probe_scores).all():
+            raise ValueError("invalid scam text scores")
+        candidate = int(probe_scores.argmax())
+        probe_score = float(probe_scores[candidate])
+        # A high-risk match on the same clause can refine an older reason
+        # such as request_transfer into the specific scam scenario.
+        if probe_score >= 0.40 and (probe_score > score or (candidate == best and probe_score >= 0.70)):
+            best = candidate
+            code = probe.topics[anchors[best]]
+        score = max(score, probe_score)
+    if code is None:
         return score, None
-    code = _SEMANTIC_SCENARIOS[int(scenario[best])][0]
     clause = clauses[best]
     return score, Evidence(code, clause[0][1].start_s, clause[-1][2].end_s)
 

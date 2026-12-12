@@ -1,46 +1,34 @@
 import { useEffect, useState } from "react";
+import { hasMicrophoneSignal, micSilenceMs } from "./liveAudio";
 
-export default function MicSignal({ stream, audioContext, progress, receipt }) {
+export default function MicSignal({ readLevel, progress, receipt }) {
   const [signal, setSignal] = useState(null);
 
   useEffect(() => {
-    if (!stream || !audioContext) return;
-    let input;
-    let interval;
+    if (!readLevel) return;
     let hasSignal = false;
     let quietSince = null;
-    try {
-      const analyser = audioContext.createAnalyser();
-      input = audioContext.createMediaStreamSource(stream);
-      input.connect(analyser);
-      const samples = new Float32Array(analyser.fftSize);
-      interval = window.setInterval(() => {
-        if (audioContext.state !== "running") {
-          setSignal(null);
-          return;
-        }
-        analyser.getFloatTimeDomainData(samples);
-        const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
-        const decibels = 20 * Math.log10(Math.max(rms, 1e-6));
-        const now = performance.now();
-        if (decibels >= (hasSignal ? -62 : -56)) {
-          quietSince = null;
-          hasSignal = true;
-        } else {
-          quietSince ??= now;
-          if (now - quietSince >= 720) hasSignal = false;
-        }
-        const level = Math.round(Math.min(100, Math.max(0, (decibels + 65) * 2)));
-        setSignal({ level, hasSignal });
-      }, 120);
-    } catch {
-      // Signal monitoring is optional. Recording and server receipts still work.
-    }
-    return () => {
-      window.clearInterval(interval);
-      input?.disconnect();
-    };
-  }, [stream, audioContext]);
+    const interval = window.setInterval(() => {
+      const decibels = readLevel();
+      if (decibels === null) {
+        quietSince = null;
+        hasSignal = false;
+        setSignal(null);
+        return;
+      }
+      const now = performance.now();
+      if (hasMicrophoneSignal(decibels, hasSignal)) {
+        quietSince = null;
+        hasSignal = true;
+      } else {
+        quietSince ??= now;
+        if (now - quietSince >= micSilenceMs) hasSignal = false;
+      }
+      const level = Math.round(Math.min(100, Math.max(0, (decibels + 65) * 2)));
+      setSignal({ level, hasSignal });
+    }, 120);
+    return () => window.clearInterval(interval);
+  }, [readLevel]);
 
   const signalLabel = signal === null ? "Đang chờ tín hiệu mic"
     : signal.hasSignal ? "Mic đang nhận âm thanh" : "Chưa thấy tín hiệu rõ";
