@@ -1,17 +1,24 @@
-const initialSeconds = 2.5;
-const windowSeconds = 6;
-const hopSeconds = 1.5;
-const signalRms = 0.003;
+// Match the Realtime microphone timing and signal thresholds in frontend/src/liveAudio.js.
+const quietMs = 1400;
+const maxSegmentMs = 10000;
+const levelWindowMs = 40;
+const startRms = 10 ** (-56 / 20);
+const continueRms = 10 ** (-62 / 20);
+const meterWindows = 6;
 
 class MeetAudio extends AudioWorkletProcessor {
-  window = new Float32Array(sampleRate * windowSeconds);
-  offset = 0;
+  window = new Float32Array(Math.round(sampleRate * maxSegmentMs / 1000));
+  levelFrames = Math.round(sampleRate * levelWindowMs / 1000);
+  quietLimit = Math.round(sampleRate * quietMs / 1000);
   frames = 0;
-  buffered = 0;
-  sinceSample = 0;
+  length = 0;
+  quiet = 0;
   measured = 0;
   energy = 0;
-  hasSignal = false;
+  heardSound = false;
+  meterCount = 0;
+  meterPeak = 0;
+  meterAudible = false;
 
   process(inputs) {
     const channels = inputs[0];
@@ -20,43 +27,42 @@ class MeetAudio extends AudioWorkletProcessor {
       let value = 0;
       for (const channel of channels) value += channel[index];
       const mono = value / channels.length;
-      this.window[this.offset] = mono;
-      this.offset = (this.offset + 1) % this.window.length;
-      this.buffered = Math.min(this.buffered + 1, this.window.length);
-      this.sinceSample += 1;
-      this.frames += 1;
+      this.window[this.length++] = mono;
+      this.frames++;
       this.energy += mono * mono;
-      if (++this.measured >= sampleRate / 4) {
-        const rms = Math.sqrt(this.energy / this.measured);
-        this.port.postMessage({ rms, audible: rms >= signalRms });
-        if (!this.hasSignal && rms >= signalRms) {
-          // Keep the first audible block and leave preceding tab silence out of the window.
-          const first = (this.offset - this.measured + this.window.length) % this.window.length;
-          const firstBlock = new Float32Array(this.measured);
-          const tail = this.window.subarray(first, first + this.measured);
-          firstBlock.set(tail);
-          firstBlock.set(this.window.subarray(0, this.measured - tail.length), tail.length);
-          this.window.set(firstBlock);
-          this.offset = this.measured;
-          this.hasSignal = true;
-          this.buffered = this.measured;
-          this.sinceSample = this.measured;
-        }
-        this.energy = this.measured = 0;
-      }
-      if (this.hasSignal && this.buffered >= sampleRate * initialSeconds && this.sinceSample >= sampleRate * hopSeconds) {
-        const samples = new Float32Array(this.buffered);
-        if (this.buffered === this.window.length) {
-          samples.set(this.window.subarray(this.offset));
-          samples.set(this.window.subarray(0, this.offset), this.window.length - this.offset);
-        } else {
-          samples.set(this.window.subarray(0, this.buffered));
-        }
-        this.port.postMessage({ samples, endMs: this.frames * 1000 / sampleRate }, [samples.buffer]);
-        this.sinceSample = 0;
-      }
+      this.measured++;
+      if (this.measured === this.levelFrames || this.length === this.window.length) this.checkLevel();
     }
     return true;
+  }
+
+  checkLevel() {
+    const rms = Math.sqrt(this.energy / this.measured);
+    const audible = rms >= (this.heardSound ? continueRms : startRms);
+    this.meterPeak = Math.max(this.meterPeak, rms);
+    this.meterAudible ||= audible;
+    if (++this.meterCount >= meterWindows) {
+      this.port.postMessage({ rms: this.meterPeak, audible: this.meterAudible });
+      this.meterCount = this.meterPeak = 0;
+      this.meterAudible = false;
+    }
+
+    if (audible) {
+      this.heardSound = true;
+      this.quiet = 0;
+    } else if (this.heardSound) {
+      this.quiet += this.measured;
+    } else {
+      this.length = 0;
+    }
+
+    if (this.heardSound && (this.quiet >= this.quietLimit || this.length === this.window.length)) {
+      const samples = this.window.slice(0, this.length);
+      this.port.postMessage({ samples, endMs: this.frames * 1000 / sampleRate }, [samples.buffer]);
+      this.length = this.quiet = 0;
+      this.heardSound = false;
+    }
+    this.measured = this.energy = 0;
   }
 }
 

@@ -63,6 +63,7 @@ async function processQueue(run) {
               media_type: kind,
               audio_wav: await wavBase64(sample.samples, run.context.sampleRate, audioRate),
               ...(run.enhanceContext ? { enhance_context: true } : {}),
+              ...(run.sourceRate ? { source_sample_rate_hz: run.sourceRate } : {}),
             }
           : { media_type: kind, frames: [sample.jpeg] };
         if (signal.aborted || (kind === "audio" && run.audioEnded)) continue;
@@ -86,7 +87,7 @@ async function processQueue(run) {
           kind, phase, httpStatus, voice: result.branches?.voice, context: result.branches?.context,
           sampledAt: sample.sampledAt, sentAt, receivedAt, ...segmentTiming,
           scamIntent: hasScamIntent(result),
-          contextAudio: result.context_audio, voiceScore: result.voice_signal_score ?? result.voice_fake_score, contextScore: result.scam_intent_score,
+          contextAudio: result.context_audio, voiceScore: result.voice_fake_score, contextScore: result.scam_intent_score,
         });
         if (phase !== "analyzed") {
           delete run.scores[kind];
@@ -130,6 +131,8 @@ async function start(message) {
   run.stream = stream;
   const [track] = stream.getAudioTracks();
   if (!track) throw new Error("Meet tab capture has no audio track");
+  const sourceRate = track.getSettings().sampleRate;
+  if (Number.isInteger(sourceRate) && sourceRate > 0) run.sourceRate = sourceRate;
   track.addEventListener("ended", () => {
     run.audioEnded = true;
     delete run.pending.audio;

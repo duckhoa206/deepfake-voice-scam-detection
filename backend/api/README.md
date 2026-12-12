@@ -40,7 +40,7 @@ Ví dụ response đầy đủ cho request có audio.
 
 Mỗi nhánh có trạng thái `ok`, `absent`, `insufficient_quality` hoặc `model_unavailable`. Điểm của nhánh khác `ok` là `null`. Điểm ngữ cảnh lấy giá trị lớn hơn giữa quy tắc từ khóa và điểm ngữ nghĩa của bản chép lời Whisper. Điểm ngữ nghĩa dùng chung embedding E5 cho bộ phân loại và kho anchor. Nếu checkpoint embedding gặp lỗi, nhánh ngữ cảnh dùng điểm từ khóa. `reason_codes` và `evidence` mô tả dấu hiệu khớp. Mốc thời gian tính theo giây trên tệp gốc.
 
-Với request có audio, `voice_signal_score` là điểm giọng trước khi backend điều chỉnh theo nội dung, hoặc `null` nếu nhánh giọng không có kết quả. Meet dùng điểm này cho cảnh báo giọng tổng hợp độc lập. `voice_fake_score` và `risk_level` dùng chính sách rủi ro của API.
+Với request có audio, `voice_signal_score` là điểm giọng trước khi backend điều chỉnh theo nội dung, hoặc `null` nếu nhánh giọng không có kết quả. Meet dùng `voice_fake_score` cho cảnh báo giọng tổng hợp, cùng điểm giọng đã điều chỉnh mà Realtime hiển thị. `risk_level` là mức rủi ro tổng hợp của API.
 
 Mỗi nhánh có trạng thái `ok`, `absent`, `insufficient_quality` hoặc `model_unavailable`. Điểm của nhánh khác `ok` là `null`. Điểm ngữ cảnh lấy giá trị lớn hơn giữa quy tắc từ khóa và điểm tương đồng ngữ nghĩa của Whisper transcript. Nếu checkpoint embedding gặp lỗi, nhánh ngữ cảnh dùng điểm từ khóa. `reason_codes` và `evidence` mô tả dấu hiệu khớp. Mốc thời gian tính theo giây trên tệp gốc.
 
