@@ -97,6 +97,9 @@ def _analyze(request, payload, timings=None):
         payload = {**payload, "media_type": media_type}
     media_type = payload.get("media_type")
     has_audio = "audio_wav" in payload
+    enhance_context = payload.get("enhance_context", False)
+    if "enhance_context" in payload and (media_type != "audio" or type(enhance_context) is not bool):
+        raise ValueError("expected a boolean enhance_context on audio requests")
     if (media_type == "audio" and ("frames" in payload or not has_audio)
             or has_audio and media_type not in ("audio", "video")
             or "source_sample_rate_hz" in payload and not has_audio):
@@ -113,14 +116,18 @@ def _analyze(request, payload, timings=None):
         if "source_sample_rate_hz" in payload and type(source_rate) is not int:
             raise ValueError("expected an integer source sample rate")
         wav = base64.b64decode(encoded_wav, validate=True)
-        voice = analyze_voice(wav, source_sample_rate_hz=source_rate)
+        voice = analyze_voice(wav, source_sample_rate_hz=source_rate, enhance_context=enhance_context)
         with measure(timings, "face_total"):
             face_score, face_state = (None, "absent") if frames is None else _score_face(request, frames, timings)
-        return fuse_scores(
+        result = fuse_scores(
             face_score, voice.voice_fake_score, voice.scam_intent_score,
             branches={"face": face_state, **voice.branches},
             reason_codes=voice.reason_codes, evidence=voice.evidence,
         )
+        result["voice_signal_score"] = voice.voice_signal_score
+        if enhance_context:
+            result["context_audio"] = voice.context_audio
+        return result
 
     with measure(timings, "face_total"):
         face_score, face_state = _score_face(request, frames, timings)

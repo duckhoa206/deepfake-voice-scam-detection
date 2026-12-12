@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AnalysisDetails, { describeReason } from "./AnalysisDetails";
 import MicSignal from "./MicSignal";
 import { createLiveAnalysisQueue } from "./liveAnalysis";
-import { monitorMicrophone, terminalMicResults } from "./liveAudio";
+import {
+  monitorMicrophone, openMicrophoneMeter,
+  terminalMicResults,
+} from "./liveAudio";
 import { monitorCamera, terminalCameraResults } from "./liveVideo";
 import { centerCameraRegion } from "./media";
 
@@ -12,15 +15,16 @@ const micMessages = {
   uncertain: "Chưa thể kết luận về đoạn âm thanh vừa phân tích.",
   insufficient_quality: "Âm thanh chưa đủ rõ để đánh giá. Hãy nói gần mic hơn hoặc giảm tiếng ồn.",
   network_error: "Chưa kết nối được với máy chủ. Trang sẽ tự thử lại khi mic còn bật.",
+  timeout: "Máy chủ phản hồi quá chậm. Trang sẽ thử lại với đoạn mới khi mic còn bật.",
   model_unavailable: "Mô hình âm thanh chưa sẵn sàng. Mic đã tắt và ngừng gửi âm thanh.",
   unsupported: "Tuyến phân tích âm thanh chưa khả dụng. Mic đã tắt.",
   invalid_media: "Máy chủ từ chối định dạng âm thanh. Mic đã tắt.",
   payload_too_large: "Đoạn âm thanh vượt giới hạn máy chủ. Mic đã tắt.",
-  capture_error: "Trình duyệt không xử lý được bản ghi từ mic. Hãy thử trình duyệt khác.",
+  capture_error: "Chưa nhận diện được giọng nói. Hãy bật lại mic hoặc thử trình duyệt khác.",
   busy: "Máy chủ đang bận. Trang sẽ thử lại sau vài giây.",
 };
 
-const micPhases = { recording: "Đang thu đoạn", queued: "Đang chờ gửi đoạn", sending: "Đang phân tích đoạn" };
+const micPhases = { queued: "Đang chờ gửi đoạn", sending: "Đang phân tích đoạn" };
 const cameraMessages = {
   analyzed: "Đã phân tích khung hình.",
   insufficient_quality: "Chưa đủ hình ảnh để đánh giá. Hãy giữ một khuôn mặt trong khung và thử tăng ánh sáng.",
@@ -30,8 +34,22 @@ const cameraMessages = {
   payload_too_large: "Khung hình vượt giới hạn máy chủ.",
   busy: "Máy chủ đang bận. Trang sẽ thử lại.",
   network_error: "Chưa kết nối được để phân tích hình ảnh. Trang sẽ thử lại.",
+  timeout: "Máy chủ phản hồi quá chậm. Trang sẽ thử lại với khung hình mới.",
 };
+const noServerResult = new Set(["network_error", "timeout", "capture_error"]);
 const riskLabels = { low: "Nghi vấn thấp", uncertain: "Chưa thể kết luận", high: "Nghi vấn cao" };
+const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
+const resultTime = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const historyLimit = 100;
+
+function resultLabel(source, result) {
+  if (result.status === "analyzed") {
+    const label = riskLabels[result.risk];
+    return Number.isFinite(result.score) ? `${label} (${percent.format(result.score)})` : label;
+  }
+  return (source === "mic" ? micMessages : cameraMessages)[result.status];
+}
+
 
 function release(stream) {
   stream?.getTracks().forEach(track => track.stop());
@@ -50,6 +68,9 @@ export default function LiveCamera() {
   const cameraSession = useRef(null);
   const cameraMonitor = useRef(null);
   const micSession = useRef(null);
+  const historySequence = useRef(0);
+  const frameSequence = useRef(0);
+  const lastMicTurn = useRef(0);
 
   const [camera, setCamera] = useState("off");
   const [mic, setMic] = useState("off");
@@ -59,9 +80,15 @@ export default function LiveCamera() {
   const [cameraGuide, setCameraGuide] = useState(null);
   const [micStatus, setMicStatus] = useState("");
   const [micProgress, setMicProgress] = useState("");
-  const [micReceipt, setMicReceipt] = useState("");
+  const [micQueue, setMicQueue] = useState({ waiting: false, skipped: 0 });
+  const [micCapture, setMicCapture] = useState({ phase: "unavailable" });
   const [audioResult, setAudioResult] = useState(null);
   const [analyze] = useState(createLiveAnalysisQueue);
+  const [history, setHistory] = useState([]);
+  const rememberResult = useCallback((source, number, result) => {
+    const entry = { id: ++historySequence.current, time: new Date(), source, number, result };
+    setHistory(previous => [entry, ...previous].slice(0, historyLimit));
+  }, []);
   const [devices, setDevices] = useState([]);
   const [source, setSource] = useState("");
   const [toast, setToast] = useState(null);
@@ -100,7 +127,8 @@ export default function LiveCamera() {
   }, [camera]);
 
   useEffect(() => {
-    if (!toast) {
+    if (!toast || (toast.source === "camera" && camera !== "on") || (toast.source === "mic" && mic !== "on")) {
+      if (toast) setToast(null);
       setToastHovered(false);
       setToastFocused(false);
       return;
@@ -108,7 +136,7 @@ export default function LiveCamera() {
     if (toastHovered || toastFocused) return;
     const timer = setTimeout(() => setToast(null), 8000);
     return () => clearTimeout(timer);
-  }, [toast, toastHovered, toastFocused]);
+  }, [camera, mic, toast, toastHovered, toastFocused]);
 
   useEffect(() => {
     if (camera !== "on") return;
@@ -116,7 +144,9 @@ export default function LiveCamera() {
     cameraMonitor.current = controller;
     let highSamples = 0;
     void monitorCamera(video.current, controller.signal, analyze, result => {
+      if (controller.signal.aborted) return;
       setCameraResult(result);
+      if (!noServerResult.has(result.status)) rememberResult("camera", ++frameSequence.current, result);
       const high = result.status === "analyzed" && result.risk === "high";
       highSamples = high ? highSamples + 1 : 0;
       if (highSamples === 2) {
@@ -129,7 +159,7 @@ export default function LiveCamera() {
       controller.abort();
       cameraMonitor.current = null;
     };
-  }, [analyze, camera, centerOnly]);
+  }, [analyze, camera, centerOnly, rememberResult]);
 
   useEffect(() => {
     if (camera !== "on" || !centerOnly) return;
@@ -189,7 +219,10 @@ export default function LiveCamera() {
     current?.controller.abort();
     release(current?.stream);
     setMic("off");
+    setAudioResult(null);
+    setMicCapture({ phase: "unavailable" });
     setMicProgress("");
+    setMicQueue({ waiting: false, skipped: 0 });
     setMicStatus(message);
   }
 
@@ -241,15 +274,17 @@ export default function LiveCamera() {
       setMicStatus("Hãy mở trang qua HTTPS hoặc localhost để sử dụng mic.");
       return;
     }
-    if (typeof MediaRecorder !== "function" || typeof OfflineAudioContext !== "function") {
+    if (typeof OfflineAudioContext !== "function") {
       setMicStatus("Trình duyệt này chưa hỗ trợ ghi và xử lý âm thanh trực tiếp. Hãy thử trình duyệt khác.");
       return;
     }
     const current = { controller: new AbortController(), high: false };
+    current.audioContext = openMicrophoneMeter(current.controller.signal);
+    const turnOffset = lastMicTurn.current;
     micSession.current = current;
     setMic("opening");
     setAudioResult(null);
-    setMicReceipt("");
+    setMicCapture({ phase: "unavailable" });
     setMicStatus("Đang chờ quyền sử dụng mic…");
     try {
       current.stream = await media.getUserMedia({ audio: true, video: false });
@@ -272,17 +307,27 @@ export default function LiveCamera() {
     setMicStatus("");
     await monitorMicrophone(current.stream, current.controller.signal, {
       analyze,
+      audioContext: current.audioContext,
+      onCapture(state) {
+        if (micSession.current === current) setMicCapture(state);
+      },
+      onQueue({ waiting, replaced }) {
+        if (micSession.current !== current) return;
+        setMicQueue(previous => ({ waiting, skipped: previous.skipped + Number(Boolean(replaced)) }));
+      },
       onPhase(phase, segment) {
         if (micSession.current !== current) return;
         setMicProgress(`${micPhases[phase]} ${segment}…`);
       },
-      onResult(result, segment) {
+      onResult(result, segment, utterance) {
         if (micSession.current !== current) return;
+        const turn = utterance && { ...utterance, turn: turnOffset + utterance.turn };
+        if (turn) lastMicTurn.current = turn.turn;
         setMicProgress("");
-        if (result.status !== "network_error" && result.status !== "capture_error") {
-          setMicReceipt(`Máy chủ đã phản hồi đoạn ${segment}`);
+        if (!noServerResult.has(result.status)) {
+          rememberResult("mic", segment, { ...result, utterance: turn });
         }
-        if (result.status === "analyzed" || result.branches) setAudioResult({ ...result, segment });
+        setAudioResult({ ...result, segment, utterance: turn });
         if (terminalMicResults.has(result.status)) {
           stopMic(micMessages[result.status]);
           return;
@@ -327,7 +372,10 @@ export default function LiveCamera() {
           <video ref={video} muted playsInline aria-label="Hình ảnh camera trực tiếp" />
           {cameraOn && centerOnly && cameraGuide &&
             <div aria-hidden="true" className="camera-region-guide" style={cameraGuide} />}
-          {!cameraOn && <div className="viewfinder-content">
+          {!cameraOn && micOn && <div className="viewfinder-content">
+            <MicSignal capture={micCapture} />
+          </div>}
+          {!cameraOn && !micOn && <div className="viewfinder-content">
             <span className="preview-symbol" aria-hidden="true"><span className="camera-icon" /></span>
             <strong>Camera đang tắt</strong>
           </div>}
@@ -348,12 +396,10 @@ export default function LiveCamera() {
         </div>
         <div className="call-controls" role="group" aria-label="Điều khiển cuộc gọi">
           <button ref={micButton} type="button" className="call-control" data-on={micOn}
-            aria-describedby="mic-privacy"
             onClick={() => mic === "off" ? startMic() : stopMic()}>
             <span className="mic-icon" aria-hidden="true" />{micLabel}
           </button>
           <button ref={cameraButton} type="button" className="call-control" data-on={cameraOn}
-            aria-describedby="camera-privacy"
             onClick={() => camera === "off" ? startCamera() : stopCamera()}>
             <span className="camera-icon" aria-hidden="true" />{cameraLabel}
           </button>
@@ -364,8 +410,7 @@ export default function LiveCamera() {
             <span className="stop-icon" aria-hidden="true" />Dừng kiểm tra
           </button>
         </div>
-        {micOn && <MicSignal stream={micSession.current?.stream} progress={micProgress} receipt={micReceipt} />}
-        {!micOn && micReceipt && <p className="mic-receipt" role="status">{micReceipt}</p>}
+        {micOn && cameraOn && <MicSignal capture={micCapture} />}
         <div className="call-status">
           <div role="status" aria-atomic="true">
             {camera === "opening" && <p>Đang chờ quyền sử dụng camera…</p>}
@@ -377,27 +422,52 @@ export default function LiveCamera() {
         </div>
       </div>
       <aside className="studio-sidebar" aria-label="Tùy chọn và thông tin kiểm tra">
-        {(micOn || audioResult || cameraOn || cameraResult) && <section className="studio-card live-results" aria-labelledby="live-results-heading">
-          <h2 id="live-results-heading">Kết quả từ máy chủ</h2>
-          {micOn && !audioResult && <div>
-            <h3>Âm thanh</h3>
-            <p>Đang chờ phản hồi cho đoạn âm thanh đầu tiên.</p>
-          </div>}
-          {audioResult && <div>
+        <section className="studio-card live-results" aria-labelledby="live-results-heading">
+          <h2 id="live-results-heading">Kết quả</h2>
+          {!cameraOn && !(micOn && (audioResult || micProgress)) && <p>Chưa có kết quả.</p>}
+          {micOn && micProgress && <p role="status">{micProgress}</p>}
+          {micOn && (micQueue.waiting || micQueue.skipped > 0) && <p role="status">
+            {micQueue.waiting && "Một đoạn đang chờ gửi. "}
+            {micQueue.skipped > 0 && `Đã bỏ qua ${micQueue.skipped} đoạn chờ.`}
+          </p>}
+          {micOn && audioResult && <div>
             <h3>Đoạn âm thanh {audioResult.segment}</h3>
+            {audioResult.utterance && <p>Lượt nói {audioResult.utterance.turn} · Phần {audioResult.utterance.part}</p>}
             <p>{riskLabels[audioResult.risk] ?? micMessages[audioResult.status]}</p>
-            <AnalysisDetails result={audioResult} />
+            {(audioResult.status === "analyzed" || audioResult.branches) && <AnalysisDetails result={audioResult} />}
           </div>}
-          {(cameraOn || cameraResult) && <div>
+          {cameraOn && <div>
             <h3>Hình ảnh camera</h3>
             <p role="status">{centerOnly && cameraResult?.status === "insufficient_quality"
               ? "Chưa đủ hình ảnh để đánh giá. Hãy giữ trọn khuôn mặt trong khung hướng dẫn."
               : cameraResult ? cameraMessages[cameraResult.status] : "Đang lấy khung hình…"}</p>
-            {cameraResult?.status === "analyzed" && <p><strong>{riskLabels[cameraResult.risk]}</strong>
-              {Number.isFinite(cameraResult.score) && ` (${new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 }).format(cameraResult.score)})`}
-            </p>}
+            {cameraResult?.status === "analyzed" && <p><strong>{resultLabel("camera", cameraResult)}</strong></p>}
           </div>}
-        </section>}
+        </section>
+        <section className="studio-card live-history" aria-labelledby="live-history-heading">
+          <h2 id="live-history-heading">Lịch sử kiểm tra trực tiếp</h2>
+          {history.length === 0 ? <p>Chưa có phản hồi từ máy chủ.</p> : (
+            <ol aria-label="Kết quả mới nhất trước">
+              {history.map(({ id, time, source, number, result }) => {
+                const row = <>
+                  <strong>{source === "mic" ? "Đoạn âm thanh" : "Khung hình"} {number}</strong>
+                  <time dateTime={time.toISOString()}>{resultTime.format(time)}</time>
+                  <span>{resultLabel(source, result)}
+                    {result.utterance && ` · Lượt nói ${result.utterance.turn}, phần ${result.utterance.part}`}
+                  </span>
+                </>;
+                return <li key={id}>
+                  {source === "mic" && (result.status === "analyzed" || result.branches) ? (
+                    <details>
+                      <summary className="live-history-entry">{row}</summary>
+                      <AnalysisDetails result={result} />
+                    </details>
+                  ) : <div className="live-history-entry">{row}</div>}
+                </li>;
+              })}
+            </ol>
+          )}
+        </section>
         <section className="studio-card camera-options" aria-labelledby="device-settings">
           <h2 id="device-settings">Thiết bị đầu vào</h2>
           <div className="options-fields">
@@ -418,11 +488,6 @@ export default function LiveCamera() {
             {centerOnly && <p id="camera-region-help">Đặt trọn khuôn mặt trong khung hướng dẫn trên hình xem trước.</p>}
           </div>
         </section>
-        <div className="call-information">
-          <h2>Cách phiên kiểm tra hoạt động</h2>
-          <p id="mic-privacy">Khi bật mic, trang gửi từng đoạn khoảng 4 giây từ mic của thiết bị lên máy chủ để phân tích. Trang không lưu bản ghi, phát lại hoặc thu trực tiếp tiếng từ ứng dụng gọi.</p>
-          <p id="camera-privacy">Khi bật camera để phân tích, trang vừa xem trước vừa gửi từng khung hình đến máy chủ.</p>
-        </div>
       </aside>
     </section>
   );

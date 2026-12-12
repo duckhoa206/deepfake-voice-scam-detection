@@ -7,10 +7,12 @@ import importlib.util
 import json
 import logging
 import math
+import os
 from pathlib import Path
 import re
 import struct
 from threading import Lock
+from time import perf_counter
 import unicodedata
 
 import numpy as np
@@ -22,17 +24,34 @@ SAMPLE_RATE = 16_000
 FRAME_SAMPLES = 160
 WINDOW = 64_600
 HOP = 32_300
-# A margin near 7 reaches 0.70 after calibration on the local Vietnamese samples.
-ACOUSTIC_MARGIN_OFFSET = 5.30
+# With silence padding for short clips, a margin near 7.44 reaches 0.70.
+ACOUSTIC_MARGIN_OFFSET = 5.75
 ACOUSTIC_TEMPERATURE = 2.0
 MODEL_ROOT = Path(__file__).resolve().parents[2] / "models"
 CHECKPOINTS = MODEL_ROOT / "checkpoints"
 MANIFEST = MODEL_ROOT / "voice-checkpoints.json"
 AASIST = "clovaai/aasist"
 WHISPER = "openai/whisper-base"
+VI_PROBE = "vi_whisper_probe.joblib"
+VI_PROBE_FORMAT = "whisper-base-speech-mean-std-v1"
+VI_PROBE_WEIGHT = 0.80
+BENIGN_INTENT_THRESHOLD = 0.30
+BENIGN_VOICE_SCORE_CAP = 0.69
+EMBEDDING = "intfloat/multilingual-e5-small"
+SCAM_TEXT_PROBE = "vi_scam_text_probe.joblib"
+SCAM_TEXT_FORMAT = "e5-small-query-scam-v1"
+SCAM_TEXT_TOPICS = (
+    "request_otp", "urgent_loan_impersonation", "job_scam",
+    "impersonate_authority", "request_fee", "financial_scam",
+)
+WHISPER_INITIAL_PROMPT = (
+    "Cuộc gọi điện thoại tiếng Việt về ngân hàng, mã OTP, chuyển khoản, công an, xác minh tài khoản."
+)
 LOG = logging.getLogger(__name__)
 _acoustic_lock = Lock()
 _whisper_lock = Lock()
+_embedding_lock = Lock()
+_isolation_lock = Lock()
 
 
 @dataclass(frozen=True)
@@ -54,6 +73,9 @@ class VoiceResult:
     duration_s: float
     source_sample_rate_hz: int
     narrowband: bool
+    context_audio: str = "original"
+    vi_probe_score: float | None = None
+    voice_signal_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +175,10 @@ def _runs(mask: np.ndarray, length: int):
 
 def _preprocess(wav_bytes: bytes) -> _Audio:
     samples, rate = _read_wav(wav_bytes)
+    return _preprocess_samples(samples, rate)
+
+
+def _preprocess_samples(samples: np.ndarray, rate: int) -> _Audio:
     frames = len(samples)
     if frames and rate != SAMPLE_RATE:
         divisor = math.gcd(rate, SAMPLE_RATE)
@@ -262,7 +288,8 @@ def _score_acoustic(audio: _Audio) -> tuple[float, tuple[float, float]]:
         for start in offsets:
             window = audio.waveform[start:start + WINDOW]
             if len(window) < WINDOW:
-                window = np.tile(window, math.ceil(WINDOW / len(window)))[:WINDOW]
+                # Keep a short utterance contiguous without repeating its speech.
+                window = np.pad(window, (0, WINDOW - len(window)))
             _, logits = model(torch.from_numpy(window).unsqueeze(0))
             if logits.shape != (1, 2) or not torch.isfinite(logits).all():
                 raise ValueError("invalid AASIST-L logits")
@@ -278,18 +305,85 @@ def _score_acoustic(audio: _Audio) -> tuple[float, tuple[float, float]]:
     return float(score), (start / SAMPLE_RATE, min((start + WINDOW) / SAMPLE_RATE, duration))
 
 
-def _transcribe(audio: _Audio) -> list[_Segment]:
+def _pool_whisper(hidden, sample_counts):
+    """Pool only encoder frames backed by audio (20 ms per frame)."""
+    import torch
+
+    hidden = hidden.float()
+    lengths = torch.as_tensor(sample_counts, device=hidden.device)
+    lengths = ((lengths + 319) // 320).clamp(min=1, max=hidden.shape[1])
+    mask = torch.arange(hidden.shape[1], device=hidden.device) < lengths[:, None]
+    mask = mask.unsqueeze(-1)
+    mean = (hidden * mask).sum(dim=1) / lengths[:, None]
+    variance = ((hidden - mean[:, None]).square() * mask).sum(dim=1) / lengths[:, None]
+    return torch.cat((mean, variance.sqrt()), dim=1)
+
+
+@cache
+def _load_vi_probe():
+    try:
+        manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        entry = manifest.get(VI_PROBE, {})
+        digest = entry.get("sha256")
+        if digest is None:
+            return None
+        if entry["encoder_revision"] != manifest[WHISPER]["revision"] or entry["format"] != VI_PROBE_FORMAT:
+            raise ValueError("incompatible Vietnamese probe")
+        import joblib
+
+        with (CHECKPOINTS / VI_PROBE).open("rb") as artifact:
+            if hashlib.file_digest(artifact, "sha256").hexdigest() != digest:
+                raise ValueError("Vietnamese probe checksum mismatch")
+            artifact.seek(0)
+            probe = joblib.load(artifact)
+        if probe["format"] != VI_PROBE_FORMAT or probe["encoder_revision"] != entry["encoder_revision"]:
+            raise ValueError("invalid Vietnamese probe metadata")
+        weights = np.asarray(probe["weights"], dtype=np.float64)
+        offsets = np.asarray(probe["offsets"], dtype=np.float64)
+        if (weights.ndim != 2 or not len(weights) or weights.shape[1] != 1024
+                or offsets.shape != (len(weights),)
+                or not np.isfinite(weights).all() or not np.isfinite(offsets).all()):
+            raise ValueError("invalid Vietnamese probe weights")
+        return weights, offsets
+    except Exception:
+        LOG.exception("Vietnamese probe unavailable; using AASIST-L")
+        return None
+
+
+def _transcribe(audio: _Audio, *, probe_result: list[float] | None = None) -> list[_Segment]:
     import torch
 
     with _whisper_lock:
         processor, model = _load_whisper()
     features = processor(audio.samples, sampling_rate=SAMPLE_RATE, return_tensors="pt",
                          return_attention_mask=True)
-    with torch.inference_mode():
-        output = model.generate(
-            **features, task="transcribe", language="vi", do_sample=False, num_beams=1,
-            return_timestamps=True, return_segments=True,
-        )
+    prompt_ids = processor.get_prompt_ids(WHISPER_INITIAL_PROMPT, return_tensors="pt")
+    probe = _load_vi_probe() if probe_result is not None else None
+    with _whisper_lock, torch.inference_mode():
+        # Whisper may retry decoding. Capture the first encoder output for this request.
+        # Keep the hook scoped to generate so concurrent requests cannot share outputs.
+        hook = None
+        if probe is not None:
+            def score_encoder(_module, _inputs, output):
+                if not probe_result:
+                    try:
+                        pooled = _pool_whisper(output.last_hidden_state, [len(audio.samples)])
+                        weights, offsets = probe
+                        score = float(expit(weights @ pooled[0].cpu().numpy() + offsets).mean())
+                        if math.isfinite(score):
+                            probe_result.append(score)
+                    except Exception:
+                        LOG.exception("Vietnamese probe inference failed; using AASIST-L")
+
+            hook = model.get_encoder().register_forward_hook(score_encoder)
+        try:
+            output = model.generate(
+                **features, task="transcribe", language="vi", do_sample=False, num_beams=1,
+                prompt_ids=prompt_ids, return_timestamps=True, return_segments=True,
+            )
+        finally:
+            if hook is not None:
+                hook.remove()
     segments = []
     length = len(audio.samples)
     for segment in output["segments"][0]:
@@ -302,7 +396,7 @@ def _transcribe(audio: _Audio) -> list[_Segment]:
 
 
 _TOKEN = re.compile(r"\w+|[^\w\s]", re.UNICODE)
-_NEGATION = re.compile(r"\b(?:đừng|không được|tuyệt đối không)\b")
+_NEGATION = re.compile(r"\b(?:đừng|không được|tuyệt đối không|cảnh giác với)\b")
 _URGENCY = re.compile(r"\b(?:ngay|gấp|lập tức|tài khoản mới)\b")
 _OTP_VARIANTS = {
     ("ô", "tê", "pê"),
@@ -313,25 +407,45 @@ _OTP_VARIANTS = {
     ("mã", "bảo", "mật"),
 }
 _RULES = (
-    ("request_otp", (("đọc",), ("gửi",), ("cung", "cấp")),
+    ("request_otp", (("đọc",), ("gửi",), ("cung", "cấp"), ("cho", "biết"), ("cho", "xin")),
      (("otp",),), 0.90),
     ("request_transfer", (("chuyển",), ("gửi",)), (("tiền",), ("khoản",)), 0.55),
 )
-_AUTHORITY = r"công an|cảnh sát|viện kiểm sát|tòa án|toà án"
+_AUTHORITY = r"công an|cảnh sát|viện kiểm sát|tòa án|toà án|vneid"
 _ACCOUNT_ACTION = r"khóa tài khoản|khoá tài khoản|cập nhật sinh trắc học"
 _FEE = r"đóng phí|nộp phí|thanh toán phí"
 _EMERGENCY = r"cấp cứu|tai nạn"
 _SECRECY = r"giữ bí mật|không nói với ai|không được nói với ai"
 _PAYMENT = rf"chuyển (?:tiền|khoản)|gửi tiền|{_FEE}|đóng viện phí|nộp viện phí"
+_LOAN_TOPIC = "urgent_loan_impersonation"
+_LOAN_REQUEST = re.compile(
+    r"\b(?:chuyển khoản|cho (?:anh|chị|em|mình|tớ|cháu|con|cô|chú) vay|"
+    r"(?:chuyển|gửi|bắn|ứng|vay|mượn|trả|đưa|xoay|cho vay)(?: \w+){0,5} "
+    r"(?:tiền|một khoản|khoản (?:này|đó)|(?:\d+|mấy|vài|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười) "
+    r"(?:triệu|trăm|nghìn|ngàn|đồng|tỷ))|"
+    r"(?:vay|mượn|ứng) (?:gấp |đỡ |hộ |giúp )?(?:một ít|ít tiền)|"
+    r"(?:gửi|đọc|cung cấp|cho biết|cho xin|xin)(?: \w+){0,4} "
+    r"(?:số tài khoản|thông tin tài khoản|số thẻ|mã otp|mã xác thực))\b"
+)
 _CONTEXT_RULES = tuple(
     (code, re.compile(rf"\b(?:{cue})\b"), re.compile(rf"\b(?:{companion})\b"), score)
     for code, cue, companion, score in (
         ("impersonate_authority", r"điều tra|lệnh bắt|rửa tiền|tạm giữ", _AUTHORITY, 0.80),
         ("pressure_account", _ACCOUNT_ACTION, r"ngân hàng|nhà mạng", 0.60),
         ("pressure_account", _ACCOUNT_ACTION, r"ngay|gấp|lập tức|nếu không|qua (?:link|đường dẫn)", 0.76),
-        ("request_fee", _FEE, r"ngân hàng|nhà mạng|shipper|giao hàng|(?:nhận )?bưu phẩm", 0.76),
+        ("request_fee", _FEE, r"ngân hàng|nhà mạng|điện lực|shipper|giao hàng|(?:nhận )?bưu phẩm", 0.76),
         ("emergency_pressure", _EMERGENCY, rf"{_PAYMENT}|{_SECRECY}", 0.85),
         ("demand_secrecy", _SECRECY, rf"{_AUTHORITY}|{_PAYMENT}|{_ACCOUNT_ACTION}", 0.80),
+        (_LOAN_TOPIC, r"cho (?:anh|chị|em|mình|tớ|cháu|con|cô|chú) (?:vay|mượn)|"
+         r"(?:vay|mượn|ứng) (?:đỡ |hộ |giúp )?(?:tiền|một khoản|một ít)",
+         r"cần gấp|đang kẹt|đang cần tiền|đổi số|tiền trong tài khoản|ngay bây giờ", 0.78),
+        # Keep common Vietnamese renderings and the Whisper confusions seen on calls.
+        ("job_scam", r"việc nhẹ (?:lương|lưng) cao",
+         r"campuchia|campuchier|cam pu chia|nước ngoài|online|tại nhà|đóng cọc|nộp phí", 0.82),
+        ("job_scam", r"tuyển cộng tác viên|làm nhiệm vụ|việc làm online|xuất khẩu lao động",
+         r"ứng tiền|đóng cọc|nộp phí|phí giữ chỗ|nạp tiền", 0.80),
+        ("financial_scam", r"cam kết (?:lợi nhuận|lãi)|bảo đảm (?:lời|lãi)|bao lỗ|nhân đôi vốn",
+         r"đầu tư|chứng khoán|cổ phiếu|tiền ảo|góp vốn|sàn|coin", 0.82),
     )
 )
 
@@ -356,8 +470,8 @@ def _clauses(segments: list[_Segment], *, keep_commas: bool = False):
 
 def _affirmed_matches(pattern: re.Pattern, text: str):
     for match in pattern.finditer(text):
-        prefix = text[:match.start()].rsplit(",", 1)[-1].split()
-        if not _NEGATION.search(" ".join(prefix[-4:])):
+        prefix = text[:match.start()].rsplit(",", 1)[-1]
+        if not _NEGATION.search(prefix):
             yield text.count(" ", 0, match.start()), text.count(" ", 0, match.end())
 
 
@@ -365,6 +479,8 @@ def _scenario_matches(segments: list[_Segment]):
     for clause in _clauses(segments, keep_commas=True):
         text = " ".join(word for word, _, _ in clause)
         for code, cue, companion, score in _CONTEXT_RULES:
+            if code == _LOAN_TOPIC and next(_affirmed_matches(_LOAN_REQUEST, text), None) is None:
+                continue
             companions = list(_affirmed_matches(companion, text))
             for first, last in _affirmed_matches(cue, text):
                 for other_first, other_last in companions:
@@ -375,6 +491,7 @@ def _scenario_matches(segments: list[_Segment]):
 
 
 def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Evidence, ...]]:
+    """Score explicit lexical rules."""
     score = None
     evidence = []
     for clause in _clauses(segments):
@@ -385,21 +502,21 @@ def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Eviden
                 clause[i:i + 3] = [("otp", clause[i][1], clause[i + 2][2])]
         score = 0.0 if score is None else score
         text = " ".join(words)
-        urgency = _URGENCY.search(text)
+        warning = _NEGATION.search(text)
+        affirmed_words = text.count(" ", 0, warning.start()) if warning else len(words)
+        urgency = _URGENCY.search(" ".join(words[:affirmed_words]))
         urgency_bounds = (
             (text.count(" ", 0, urgency.start()), text.count(" ", 0, urgency.end()))
             if urgency else None
         )
-        for i in range(len(words)):
-            if _NEGATION.search(" ".join(words[max(0, i - 4):i])):
-                continue
+        for i in range(affirmed_words):
             for code, verbs, objects, base in _RULES:
                 for verb in verbs:
                     if tuple(words[i:i + len(verb)]) != verb:
                         continue
                     after_verb = i + len(verb)
                     # The object may start up to five words after the verb ends.
-                    for j in range(after_verb, min(len(words), after_verb + 5)):
+                    for j in range(after_verb, min(affirmed_words, after_verb + 5)):
                         for obj in objects:
                             end = j + len(obj)
                             if tuple(words[j:end]) != obj:
@@ -421,13 +538,253 @@ def _score_context(segments: list[_Segment]) -> tuple[float | None, tuple[Eviden
     return score, tuple(evidence)
 
 
-def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None) -> VoiceResult:
+_SEMANTIC_SCENARIOS = (
+    ("request_otp", "Anh đọc giúp em mã OTP của ngân hàng vừa gửi về điện thoại."),
+    ("request_otp", "Anh ơi, cho em xin mã OTP ngân hàng vừa gửi về máy nhé."),
+    ("request_otp", "Cho em biết dãy số xác nhận trong tin nhắn để em xác minh tài khoản."),
+    ("request_otp", "Chị nói lại sáu con số vừa nhận để em hoàn tất xác thực giao dịch."),
+    ("impersonate_authority", "Tôi gọi từ cơ quan công an, anh đang liên quan đến một vụ án."),
+    ("impersonate_authority", "Tôi là cán bộ tòa án, chị phải làm theo hướng dẫn để tránh bị bắt."),
+    ("impersonate_authority", "Tôi bên cơ quan điều tra, tên anh có trong hồ sơ một vụ án."),
+    ("pressure_account", "Em bên bộ phận hỗ trợ của ngân hàng, anh làm theo ngay để tài khoản khỏi bị phong tỏa."),
+    ("request_transfer", "Anh chuyển tiền vào tài khoản này ngay, nếu chậm thì không giải quyết được."),
+    ("request_transfer", "Nộp ngay số tiền đó vào số tài khoản tôi vừa gửi, không còn thời gian."),
+)
+_BENIGN_CONTEXT = (
+    "Chào bạn, hôm nay có muốn đi chơi cùng mình không?",
+    "Hôm nay trời nắng, đường phố đông người.",
+    "Chào bạn, chúc bạn một buổi sáng tốt lành.",
+    "Ngân hàng gửi mã OTP để bạn tự nhập trong ứng dụng.",
+    "Mã OTP của ngân hàng sẽ được gửi về điện thoại đã đăng ký.",
+    "Điện thoại của tôi vừa nhận thông báo về việc xác minh tài khoản.",
+    "Tôi gọi để đặt lịch hẹn với nhân viên ngân hàng.",
+    "Không chia sẻ mã xác thực ngân hàng cho bất kỳ ai.",
+    "Tôi vừa chuyển tiền để thanh toán hóa đơn.",
+    "Tôi đọc tin tức về một vụ án đang được cơ quan công an điều tra.",
+)
+
+
+def _reference_texts():
+    return [text for _, text in _SEMANTIC_SCENARIOS] + list(_BENIGN_CONTEXT)
+
+
+def _embed(tokenizer, model, texts):
+    import torch
+
+    with torch.inference_mode():
+        inputs = tokenizer([f"query: {text}" for text in texts], padding=True, truncation=True,
+                           max_length=128, return_tensors="pt")
+        hidden = model(**inputs).last_hidden_state
+        mask = inputs.attention_mask[..., None]
+        pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1)
+        return torch.nn.functional.normalize(pooled, dim=1)
+
+
+def _load_e5():
+    from transformers import AutoModel, AutoTokenizer
+
+    directory = _verified_checkpoint(
+        EMBEDDING, {"model.safetensors", "config.json", "tokenizer.json",
+                    "tokenizer_config.json", "special_tokens_map.json", "sentencepiece.bpe.model"},
+    )
+    tokenizer = AutoTokenizer.from_pretrained(directory, local_files_only=True)
+    model = AutoModel.from_pretrained(
+        directory, local_files_only=True, use_safetensors=True,
+    ).to("cpu").eval()
+    return tokenizer, model
+
+
+@dataclass(frozen=True)
+class _TextProbe:
+    anchors: np.ndarray
+    reference_anchors: np.ndarray
+    topics: tuple[str, ...]
+    weights: np.ndarray
+    offset: float
+    blend_weights: np.ndarray
+    blend_offset: float
+
+
+def _load_scam_text_probe(dimension: int) -> _TextProbe | None:
+    try:
+        manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        entry = manifest.get(SCAM_TEXT_PROBE)
+        if entry is None:
+            return None
+        revision = manifest[EMBEDDING]["revision"]
+        if entry["encoder_revision"] != revision or entry["format"] != SCAM_TEXT_FORMAT:
+            raise ValueError("incompatible scam text probe")
+        import joblib
+
+        with (CHECKPOINTS / SCAM_TEXT_PROBE).open("rb") as artifact:
+            if hashlib.file_digest(artifact, "sha256").hexdigest() != entry["sha256"]:
+                raise ValueError("scam text probe checksum mismatch")
+            artifact.seek(0)
+            probe = joblib.load(artifact)
+        if probe["format"] != SCAM_TEXT_FORMAT or probe["encoder_revision"] != revision:
+            raise ValueError("invalid scam text probe metadata")
+        anchors = np.asarray(probe["anchors"], dtype=np.float32)
+        reference_anchors = np.asarray(probe["reference_anchors"], dtype=np.float32)
+        topics = tuple(probe["topics"])
+        weights = np.asarray(probe["weights"], dtype=np.float32)
+        offset = float(probe["offset"])
+        blend_weights = np.asarray(probe["blend_weights"], dtype=np.float32)
+        blend_offset = float(probe["blend_offset"])
+        scenario_count = topics.index("normal")
+        if (anchors.shape != (len(topics), dimension)
+                or reference_anchors.shape != (len(_SEMANTIC_SCENARIOS) + len(_BENIGN_CONTEXT), dimension)
+                or set(topics[:scenario_count]) != set(SCAM_TEXT_TOPICS)
+                or any(topic != "normal" for topic in topics[scenario_count:])
+                or weights.shape != (dimension,) or not np.isfinite(weights).all()
+                or not np.isfinite(offset)
+                or blend_weights.shape != (2,) or not np.isfinite(blend_weights).all()
+                or not np.isfinite(blend_offset)
+                or not np.allclose(np.linalg.norm(anchors, axis=1), 1, atol=1e-4)
+                or not np.allclose(np.linalg.norm(reference_anchors, axis=1), 1, atol=1e-4)):
+            raise ValueError("invalid scam text probe vectors")
+        return _TextProbe(anchors, reference_anchors, topics, weights, offset, blend_weights, blend_offset)
+    except Exception:
+        LOG.exception("Scam text probe unavailable; using original semantic anchors")
+        return None
+
+
+@cache
+def _load_embedding():
+    tokenizer, model = _load_e5()
+    probe = _load_scam_text_probe(model.config.hidden_size)
+    if probe is not None:
+        return tokenizer, model, probe
+    return tokenizer, model, _embed(tokenizer, model, _reference_texts()).numpy()
+
+
+def _semantic_clauses(segments: list[_Segment]):
+    for clause in _clauses(segments, keep_commas=True):
+        text = " ".join(word for word, _, _ in clause)
+        # Keep the context around commas (including statements of authority),
+        # but skip sentences with explicit warnings for the semantic scorer.
+        if len(clause) >= 3 and not _NEGATION.search(text):
+            yield text, clause
+
+
+def _text_vector_features(texts, vectors, anchors, topics, weights, offset):
+    # The bank stores scam anchors first, followed by benign anchors.
+    scenario_count = topics.index("normal")
+    similarities = np.einsum("bd,ad->ba", vectors, anchors)
+    # Requests for help or a tight schedule alone cannot provide a loan anchor.
+    lacks_loan_request = [not _LOAN_REQUEST.search(text) for text in texts]
+    loan_anchors = [topic == _LOAN_TOPIC for topic in topics]
+    similarities[np.ix_(lacks_loan_request, loan_anchors)] = -np.inf
+    best_anchor = similarities[:, :scenario_count].argmax(axis=1)
+    scam = similarities[np.arange(len(vectors)), best_anchor]
+    benign = similarities[:, scenario_count:].max(axis=1)
+    # E5 cosines are tightly clustered. A relative margin in percentage
+    # points gives the blend a feature on a similar scale to the probe logits.
+    return np.column_stack((vectors @ weights + offset, 100 * (scam - benign))), best_anchor
+
+
+def _score_text_vectors(texts, vectors: np.ndarray, probe: _TextProbe):
+    features, best_anchor = _text_vector_features(
+        texts, vectors, probe.anchors, probe.topics, probe.weights, probe.offset,
+    )
+    scores = expit(features @ probe.blend_weights + probe.blend_offset)
+    return scores, best_anchor
+
+
+def _score_reference_vectors(vectors, anchors):
+    similarities = np.einsum("bd,ad->ba", vectors, anchors)
+    scenario_count = len(_SEMANTIC_SCENARIOS)
+    scenario = similarities[:, :scenario_count].argmax(axis=1)
+    scam = similarities[np.arange(len(vectors)), scenario]
+    benign = similarities[:, scenario_count:].max(axis=1)
+    # Preserve scores for the existing high-similarity scenarios.
+    scores = np.clip((scam - benign - 0.01) / 0.023, 0.0, 0.95)
+    scores[scam < 0.88] = 0.0
+    return scores, scenario
+
+
+def _score_semantic(segments: list[_Segment]) -> tuple[float, Evidence | None]:
+    candidates = list(_semantic_clauses(segments))
+    if not candidates:
+        return 0.0, None
+    texts, clauses = zip(*candidates)
+
+    with _embedding_lock:
+        tokenizer, model, references = _load_embedding()
+    vectors = _embed(tokenizer, model, texts).numpy()
+    if not np.isfinite(vectors).all():
+        raise ValueError("invalid context embedding")
+    probe = references if isinstance(references, _TextProbe) else None
+    scores, scenario = _score_reference_vectors(vectors, probe.reference_anchors if probe else references)
+    best = int(scores.argmax())
+    score = float(scores[best])
+    code = _SEMANTIC_SCENARIOS[scenario[best]][0] if score > 0 else None
+    if probe is not None:
+        probe_scores, anchors = _score_text_vectors(texts, vectors, probe)
+        if not np.isfinite(probe_scores).all():
+            raise ValueError("invalid scam text scores")
+        candidate = int(probe_scores.argmax())
+        probe_score = float(probe_scores[candidate])
+        # A high-risk match on the same clause can refine an older reason
+        # such as request_transfer into the specific scam scenario.
+        if probe_score >= 0.40 and (probe_score > score or (candidate == best and probe_score >= 0.70)):
+            best = candidate
+            code = probe.topics[anchors[best]]
+        score = max(score, probe_score)
+    if code is None:
+        return score, None
+    clause = clauses[best]
+    return score, Evidence(code, clause[0][1].start_s, clause[-1][2].end_s)
+
+
+def _score_hybrid_context(segments: list[_Segment]) -> tuple[float | None, tuple[Evidence, ...]]:
+    lexical, evidence = _score_context(segments)
+    if lexical is None:
+        return None, evidence
+    try:
+        semantic, match = _score_semantic(segments)
+    except Exception:
+        LOG.exception("Semantic context inference failed; using lexical rules")
+        return lexical, evidence
+    if match is not None and semantic > lexical and match not in evidence:
+        evidence += (match,)
+    return max(lexical, semantic), evidence
+
+
+@cache
+def _load_isolator(model_path: str):
+    from harmochrono import VoiceIsolator
+
+    return VoiceIsolator(model_path, threads=4)
+
+
+def _isolate_context(samples: np.ndarray, rate: int) -> _Audio | None:
+    model_path = os.environ.get("HARMOCHRONO_MODEL")
+    if not model_path or rate != 48_000 or not 0 < len(samples) <= 5 * rate:
+        return None
+    try:
+        with _isolation_lock:
+            cleaned = _load_isolator(model_path).process_array(samples, sample_rate=rate)
+        if cleaned.shape != samples.shape or not np.isfinite(cleaned).all():
+            raise ValueError("invalid HarmoChrono output")
+        return _preprocess_samples(cleaned, rate)
+    except Exception:
+        LOG.exception("HarmoChrono failed, using original audio for context")
+        return None
+
+
+def analyze_voice(
+    wav_bytes: bytes, *, source_sample_rate_hz: int | None = None, enhance_context: bool = False,
+) -> VoiceResult:
     """Analyze a WAV locally. Raise ValueError for malformed or unsupported media."""
     if source_sample_rate_hz is not None and (
         type(source_sample_rate_hz) is not int or source_sample_rate_hz <= 0
     ):
         raise ValueError("invalid source sample rate")
-    audio = _preprocess(wav_bytes)
+    started = perf_counter()
+    samples, rate = _read_wav(wav_bytes)
+    audio = _preprocess_samples(samples, rate)
+    preprocessing_ms = (perf_counter() - started) * 1000
+    started = perf_counter()
     source_rate = source_sample_rate_hz or audio.wav_rate
     voice = context = interval = None
     evidence = ()
@@ -439,14 +796,42 @@ def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None)
         except Exception:
             LOG.exception("AASIST-L inference failed")
             branches["voice"] = "model_unavailable"
-    if audio.speech_samples >= SAMPLE_RATE // 2:
+    acoustic_ms = (perf_counter() - started) * 1000
+    started = perf_counter()
+    isolated = _isolate_context(samples, rate) if enhance_context else None
+    isolation_ms = (perf_counter() - started) * 1000
+    transcription_ms = context_ms = 0.0
+    context_audio = isolated if isolated is not None else audio
+    probe_result = []
+    if context_audio.speech_samples >= SAMPLE_RATE // 2:
+        started = perf_counter()
         try:
-            context, evidence = _score_context(_transcribe(audio))
+            if isolated is None and audio.speech_samples >= SAMPLE_RATE:
+                segments = _transcribe(audio, probe_result=probe_result)
+            else:
+                segments = _transcribe(context_audio)
+            transcription_ms = (perf_counter() - started) * 1000
+            started = perf_counter()
+            context, evidence = _score_hybrid_context(segments)
+            context_ms = (perf_counter() - started) * 1000
             if context is not None:
                 branches["context"] = "ok"
         except Exception:
             LOG.exception("Whisper inference failed")
             branches["context"] = "model_unavailable"
+    LOG.info(
+        "Voice timing ms preprocess=%.1f acoustic=%.1f isolation=%.1f transcription=%.1f context=%.1f",
+        preprocessing_ms, acoustic_ms, isolation_ms, transcription_ms, context_ms,
+    )
+    vi_probe_score = probe_result[0] if probe_result else None
+    if vi_probe_score is not None:
+        voice = (vi_probe_score if voice is None
+                 else VI_PROBE_WEIGHT * vi_probe_score + (1 - VI_PROBE_WEIGHT) * voice)
+        branches["voice"] = "ok"
+    voice_signal_score = voice
+    # The API uses the maximum branch score and starts high risk at 0.70.
+    if voice is not None and context is not None and context < BENIGN_INTENT_THRESHOLD:
+        voice = min(voice, BENIGN_VOICE_SCORE_CAP)
     if voice is not None or context is not None:
         status = "analyzed"
     elif "model_unavailable" in branches.values():
@@ -456,4 +841,5 @@ def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None)
     return VoiceResult(
         status, voice, context, branches, tuple(dict.fromkeys(item.rule for item in evidence)),
         evidence, interval, audio.wav_frames / audio.wav_rate, source_rate, source_rate <= 8000,
+        "harmochrono" if isolated is not None else "original", vi_probe_score, voice_signal_score,
     )

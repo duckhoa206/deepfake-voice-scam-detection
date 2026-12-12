@@ -13,7 +13,7 @@ npm run dev
 
 Mở địa chỉ Vite để vào **Kiểm tra trong cuộc gọi**. Mic và camera đều tắt khi mở trang. Chọn **Bật mic và phân tích** hoặc **Bật camera và phân tích**, rồi cấp quyền khi trình duyệt hỏi. Có thể chọn camera thật hoặc camera ảo trong **Thiết bị đầu vào**. Bấm **Dừng kiểm tra** để tắt cả hai thiết bị. Truy cập qua HTTPS hoặc localhost.
 
-Khi bật mic, nói thử để xem vạch **Tín hiệu mic** thay đổi. Trình duyệt ghi từng đoạn khoảng 4 giây, tiếp tục thu khi máy chủ đang phân tích và hiện số đoạn đã nhận phản hồi. Nếu xử lý chậm, trình duyệt giữ đoạn hoàn chỉnh mới nhất đang chờ, nên số đoạn có thể nhảy. Đầu vào là mic của thiết bị. Trang không lưu, phát lại hay thu trực tiếp tiếng từ ứng dụng gọi.
+Khi bật mic, nói thử để xem vạch **Tín hiệu mic** thay đổi. Với Web Audio đang hoạt động, Silero VAD chạy trên thiết bị. Mic dùng Silero và mức âm so với nền để mở lượt nói. Sau khoảng 1,2 giây ngừng nói, web gửi lượt có ít nhất 0,6 giây lời. Lượt dài ưu tiên cắt ở nhịp nghỉ sau 12 giây và giới hạn mỗi phần ở 20 giây. Trong lúc máy chủ bận, web giữ một đoạn chờ mới nhất và báo số đoạn bị bỏ qua. Đầu vào là mic của thiết bị. Trang không lưu, phát lại hay thu trực tiếp tiếng từ ứng dụng gọi.
 
 Khi bật camera, trình duyệt vừa xem trước vừa lấy một khung JPEG mới ngay khi đến lượt gửi. Nhịp mục tiêu mặc định là 500 ms. Đặt `VITE_CAMERA_SAMPLE_INTERVAL_MS=250` khi chạy hoặc build Vite để thử nhịp 250 ms. Hai giá trị 1000 và 2000 dùng cho đối chứng. Mic và camera dùng chung hàng chờ với một request đang xử lý, nên nhịp thực tế còn phụ thuộc vào thời gian phản hồi. Kết quả hình ảnh và âm thanh xuất hiện riêng. Mốc bằng chứng âm thanh tính từ đầu đoạn tương ứng. Cảnh báo đỏ xuất hiện khi máy chủ trả mức nghi vấn cao. Backend cần checkpoint để suy luận. [Chuẩn bị checkpoint và chạy backend](../backend/api/README.md#chạy-và-triển-khai-cpu)
 
@@ -27,7 +27,7 @@ Handler giải mã `audio_wav` và chuyển byte WAV vào [`analyze_voice`](../b
 
 | Nguồn | `media_type` | Trường gửi cho backend |
 | --- | --- | --- |
-| Mic trực tiếp | `audio` | `audio_wav`, khoảng 4 giây mỗi đoạn. `source_sample_rate_hz` chỉ có khi trình duyệt cung cấp tần số gốc của mic. |
+| Mic trực tiếp | `audio` | `audio_wav`, tối đa 10 giây mỗi đoạn thu. `source_sample_rate_hz` chỉ có khi trình duyệt cung cấp tần số gốc của mic. |
 | Tệp âm thanh | `audio` | `audio_wav`, tối đa 30 giây. |
 | Ảnh tải lên | `image` | `frames`, một ảnh JPEG. |
 | Camera trực tiếp | `image` | `frames`, một ảnh JPEG lấy lúc gửi. |
