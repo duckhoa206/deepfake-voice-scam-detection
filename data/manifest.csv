@@ -1,0 +1,6 @@
+clip_id,path,source_group,subject_ids,label,start_ms,end_ms,split,source_url,usage
+swan-pair1-real,data/raw/swan-df/pair1/real.mp4,swan-df-pair1,00040,real,0,4996,pilot,https://swan-df.github.io/videos/pair1/4_00040_m_01_01_t_2.mp4,local_research_pilot
+swan-pair1-fake-320,data/raw/swan-df/pair1/fake-320.mp4,swan-df-pair1,00040|00049,fake,0,5000,pilot,https://swan-df.github.io/videos/pair1/4_00040_m_01_01_t_2-d320m4o4e15b150r7-00040-to-00049-vc.mp4,local_research_pilot
+swan-pair1-replay,data/processed/swan-pair1-real-fake-real.mp4,swan-df-pair1,00040|00049,real,0,4000,pilot,https://swan-df.github.io/#swandf,local_research_pilot
+swan-pair1-replay,data/processed/swan-pair1-real-fake-real.mp4,swan-df-pair1,00040|00049,fake,4000,7000,pilot,https://swan-df.github.io/#swandf,local_research_pilot
+swan-pair1-replay,data/processed/swan-pair1-real-fake-real.mp4,swan-df-pair1,00040|00049,real,7000,11000,pilot,https://swan-df.github.io/#swandf,local_research_pilot
