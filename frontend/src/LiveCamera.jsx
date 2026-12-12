@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AnalysisDetails, { describeReason } from "./AnalysisDetails";
 import MicSignal from "./MicSignal";
 import { createLiveAnalysisQueue } from "./liveAnalysis";
@@ -31,6 +31,18 @@ const cameraMessages = {
   network_error: "Chưa kết nối được để phân tích hình ảnh. Trang sẽ thử lại.",
 };
 const riskLabels = { low: "Nghi vấn thấp", uncertain: "Chưa thể kết luận", high: "Nghi vấn cao" };
+const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
+const resultTime = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const historyLimit = 100;
+
+function resultLabel(source, result) {
+  if (result.status === "analyzed") {
+    const label = riskLabels[result.risk];
+    return Number.isFinite(result.score) ? `${label} (${percent.format(result.score)})` : label;
+  }
+  return (source === "mic" ? micMessages : cameraMessages)[result.status];
+}
+
 
 function release(stream) {
   stream?.getTracks().forEach(track => track.stop());
@@ -49,6 +61,8 @@ export default function LiveCamera() {
   const cameraSession = useRef(null);
   const cameraMonitor = useRef(null);
   const micSession = useRef(null);
+  const historySequence = useRef(0);
+  const frameSequence = useRef(0);
 
   const [camera, setCamera] = useState("off");
   const [mic, setMic] = useState("off");
@@ -59,6 +73,11 @@ export default function LiveCamera() {
   const [micReceipt, setMicReceipt] = useState("");
   const [audioResult, setAudioResult] = useState(null);
   const [analyze] = useState(createLiveAnalysisQueue);
+  const [history, setHistory] = useState([]);
+  const rememberResult = useCallback((source, number, result) => {
+    const entry = { id: ++historySequence.current, time: new Date(), source, number, result };
+    setHistory(previous => [entry, ...previous].slice(0, historyLimit));
+  }, []);
   const [devices, setDevices] = useState([]);
   const [source, setSource] = useState("");
   const [toast, setToast] = useState(null);
@@ -97,10 +116,17 @@ export default function LiveCamera() {
   }, [camera]);
 
   useEffect(() => {
-    if (!toast || toastHovered || toastFocused) return;
+    if (!toast) return;
+    if ((toast.source === "camera" && camera !== "on") || (toast.source === "mic" && mic !== "on")) {
+      setToast(null);
+      setToastHovered(false);
+      setToastFocused(false);
+      return;
+    }
+    if (toastHovered || toastFocused) return;
     const timer = setTimeout(() => setToast(null), 8000);
     return () => clearTimeout(timer);
-  }, [toast, toastHovered, toastFocused]);
+  }, [camera, mic, toast, toastHovered, toastFocused]);
 
   useEffect(() => {
     if (camera !== "on") return;
@@ -108,7 +134,9 @@ export default function LiveCamera() {
     cameraMonitor.current = controller;
     let wasHigh = false;
     void monitorCamera(video.current, controller.signal, analyze, result => {
+      if (controller.signal.aborted) return;
       setCameraResult(result);
+      if (result.status !== "network_error") rememberResult("camera", ++frameSequence.current, result);
       if (result.status !== "analyzed") return;
       if (result.risk === "high" && !wasHigh) {
         setToast({ result: "high", title: "Hình ảnh có mức nghi vấn cao", source: "camera" });
@@ -119,7 +147,7 @@ export default function LiveCamera() {
       controller.abort();
       cameraMonitor.current = null;
     };
-  }, [analyze, camera]);
+  }, [analyze, camera, rememberResult]);
 
   function clearToast() {
     setToastHovered(false);
@@ -134,6 +162,7 @@ export default function LiveCamera() {
     release(current?.stream);
     if (video.current) video.current.srcObject = null;
     setCamera("off");
+    setCameraResult(null);
     setCameraError(message);
   }
 
@@ -143,6 +172,8 @@ export default function LiveCamera() {
     current?.controller.abort();
     release(current?.stream);
     setMic("off");
+    setAudioResult(null);
+    setMicReceipt("");
     setMicProgress("");
     setMicStatus(message);
   }
@@ -235,8 +266,9 @@ export default function LiveCamera() {
         setMicProgress("");
         if (result.status !== "network_error" && result.status !== "capture_error") {
           setMicReceipt(`Máy chủ đã phản hồi đoạn ${segment}`);
+          rememberResult("mic", segment, result);
         }
-        if (result.status === "analyzed" || result.branches) setAudioResult({ ...result, segment });
+        setAudioResult({ ...result, segment });
         if (terminalMicResults.has(result.status)) {
           stopMic(micMessages[result.status]);
           return;
@@ -317,7 +349,6 @@ export default function LiveCamera() {
           </button>
         </div>
         {micOn && <MicSignal stream={micSession.current?.stream} progress={micProgress} receipt={micReceipt} />}
-        {!micOn && micReceipt && <p className="mic-receipt" role="status">{micReceipt}</p>}
         <div className="call-status">
           <div role="status" aria-atomic="true">
             {camera === "opening" && <p>Đang chờ quyền sử dụng camera…</p>}
@@ -329,25 +360,45 @@ export default function LiveCamera() {
         </div>
       </div>
       <aside className="studio-sidebar" aria-label="Tùy chọn và thông tin kiểm tra">
-        {(micOn || audioResult || cameraOn || cameraResult) && <section className="studio-card live-results" aria-labelledby="live-results-heading">
+        {(micOn || cameraOn) && <section className="studio-card live-results" aria-labelledby="live-results-heading">
           <h2 id="live-results-heading">Kết quả từ máy chủ</h2>
           {micOn && !audioResult && <div>
             <h3>Âm thanh</h3>
             <p>Đang chờ phản hồi cho đoạn âm thanh đầu tiên.</p>
           </div>}
-          {audioResult && <div>
+          {micOn && audioResult && <div>
             <h3>Đoạn âm thanh {audioResult.segment}</h3>
             <p>{riskLabels[audioResult.risk] ?? micMessages[audioResult.status]}</p>
-            <AnalysisDetails result={audioResult} />
+            {(audioResult.status === "analyzed" || audioResult.branches) && <AnalysisDetails result={audioResult} />}
           </div>}
-          {(cameraOn || cameraResult) && <div>
+          {cameraOn && <div>
             <h3>Hình ảnh camera</h3>
             <p role="status">{cameraResult ? cameraMessages[cameraResult.status] : "Đang lấy khung hình…"}</p>
-            {cameraResult?.status === "analyzed" && <p><strong>{riskLabels[cameraResult.risk]}</strong>
-              {Number.isFinite(cameraResult.score) && ` (${new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 }).format(cameraResult.score)})`}
-            </p>}
+            {cameraResult?.status === "analyzed" && <p><strong>{resultLabel("camera", cameraResult)}</strong></p>}
           </div>}
         </section>}
+        <section className="studio-card live-history" aria-labelledby="live-history-heading">
+          <h2 id="live-history-heading">Lịch sử kiểm tra trực tiếp</h2>
+          {history.length === 0 ? <p>Chưa có phản hồi từ máy chủ.</p> : (
+            <ol aria-label="Kết quả mới nhất trước">
+              {history.map(({ id, time, source, number, result }) => {
+                const row = <>
+                  <strong>{source === "mic" ? "Đoạn âm thanh" : "Khung hình"} {number}</strong>
+                  <time dateTime={time.toISOString()}>{resultTime.format(time)}</time>
+                  <span>{resultLabel(source, result)}</span>
+                </>;
+                return <li key={id}>
+                  {source === "mic" && (result.status === "analyzed" || result.branches) ? (
+                    <details>
+                      <summary className="live-history-entry">{row}</summary>
+                      <AnalysisDetails result={result} />
+                    </details>
+                  ) : <div className="live-history-entry">{row}</div>}
+                </li>;
+              })}
+            </ol>
+          )}
+        </section>
         <section className="studio-card camera-options" aria-labelledby="device-settings">
           <h2 id="device-settings">Thiết bị đầu vào</h2>
           <div className="options-fields">

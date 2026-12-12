@@ -9,6 +9,8 @@
   let selection;
   let frameTimer;
   let missingSince;
+  let alertHost;
+  let alertStack;
 
   function buttons() {
     return document.querySelectorAll('button, [role="button"]');
@@ -37,6 +39,8 @@
   function stop() {
     clearInterval(frameTimer);
     picker?.remove();
+    alertHost?.remove();
+    alertHost = alertStack = undefined;
     picker = selection = session = undefined;
     missingSince = undefined;
   }
@@ -122,6 +126,44 @@
     });
   }
 
+  function showAlert(type, { title, message }) {
+    if (!alertHost) {
+      alertHost = document.createElement("div");
+      const shadow = alertHost.attachShadow({ mode: "closed" });
+      const style = document.createElement("style");
+      style.textContent = `
+        :host { position: fixed; top: 60px; right: 16px; z-index: 2147483647;
+          width: min(360px, calc(100vw - 32px)); color: #fff; font: 15px/1.4 system-ui, sans-serif; }
+        section { padding: 14px; margin-bottom: 8px; background: #28171b; border: 1px solid #ff9ca3;
+          border-radius: 12px; box-shadow: 0 8px 24px #0006; }
+        strong { color: #ffc4c8; }
+        p { margin: 4px 0 8px; }
+        button { min-height: 44px; padding: 0 12px; border: 1px solid #ff9ca3; border-radius: 6px;
+          background: transparent; color: #fff; font: inherit; }
+        button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+      `;
+      shadow.append(style, document.createElement("div"));
+      document.body.append(alertHost);
+      alertStack = shadow.lastElementChild;
+    }
+    const panel = document.createElement("section");
+    panel.dataset.type = type;
+    const content = document.createElement("div");
+    content.setAttribute("role", "alert");
+    const heading = document.createElement("strong");
+    const detail = document.createElement("p");
+    const dismiss = document.createElement("button");
+    dismiss.textContent = "Đóng cảnh báo";
+    dismiss.onclick = () => panel.remove();
+    panel.append(content, dismiss);
+    alertStack.querySelector(`[data-type="${type}"]`)?.remove();
+    alertStack.prepend(panel);
+    heading.textContent = title;
+    detail.textContent = message;
+    content.append(heading, detail);
+    return Date.now();
+  }
+
   function sample() {
     if (!session) return;
     if (room() !== session.room || !inCall()) {
@@ -166,6 +208,10 @@
     } else if (session?.id === message.id) {
       if (message.action === "pick") makePicker();
       if (message.action === "disarm") stop();
+      if (message.action === "alert") {
+        reply({ displayedAt: showAlert(message.type, message.alert) });
+        return;
+      }
       reply({ ok: true });
     }
   });

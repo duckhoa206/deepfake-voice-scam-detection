@@ -20,3 +20,30 @@
 @media (max-width: 700px) {
   .meet-grid { grid-template-columns: 1fr; }
 }
+
+.meet-panel select {
+  min-height: 44px;
+  max-width: 100%;
+  color: inherit;
+  background: #20242b;
+  border: 1px solid #737a87;
+  border-radius: 6px;
+  padding: 6px;
+  font: inherit;
+}
+
+.meet-feedback:empty { display: none; }
+.meet-grid { align-items: start; }
+.meet-muted, .meet-events time, .meet-events small { color: #bac2cf; }
+.meet-warning { color: #ffd39d; }
+.meet-history { grid-column: 1 / -1; }
+.meet-history-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
+.meet-history-heading h2 { margin: 0; }
+.meet-channels, .meet-events { list-style: none; padding: 0; margin-bottom: 0; }
+.meet-channels li, .meet-events li { border-top: 1px solid #4b505b; margin: 0; padding: 10px 0; }
+.meet-channels li > span { margin-left: 10px; color: #dde1e7; }
+.meet-diagnostics summary { cursor: pointer; width: fit-content; min-height: 44px; align-content: center; color: #f4c691; }
+.meet-history .meet-actions { margin: 0; }
+.meet-history .meet-actions button { width: auto; margin: 0; }
+.meet-events time { display: inline-block; }
+.meet-events strong { display: block; }

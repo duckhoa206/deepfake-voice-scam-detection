@@ -6,14 +6,22 @@ Bản thử nội bộ dùng Chrome desktop 116+ và cuộc gọi Meet 1–1 có
 
 1. Checkout nhánh `frontend` của repo. Từ gốc repo, chạy `npm --prefix frontend ci` nếu chưa cài phụ thuộc, sau đó chạy `npm --prefix frontend run dev -- --port 5173 --strictPort`. Giữ terminal mở để dùng trang quản lý.
 2. Trong Chrome, mở `chrome://extensions`, bật **Chế độ nhà phát triển** và bấm **Tải tiện ích đã giải nén**. Chọn thư mục `extension/` của repo. Ghim **AI-Scam cho Google Meet** trên thanh công cụ. Bạn cũng có thể mở tiện ích bằng `Alt+Shift+Y` nếu phím tắt khả dụng.
-3. Bấm biểu tượng tiện ích, chọn **Quản lý trên web local**, rồi bấm **Thử thông báo**. Nếu chưa thấy thông báo, kiểm tra quyền thông báo của Chrome trong hệ điều hành và chế độ Không làm phiền.
-4. Backend mặc định là [API production của nhóm](https://deepfake-voice-scam-detection.vercel.app/api/health). Để dùng backend local, chạy Python theo [README gốc](../README.md), bảo đảm Vite proxy tới backend và bật **Dùng API qua Vite local**. Các tùy chọn áp dụng từ phiên bảo vệ kế tiếp.
+3. Mở **Quản lý Meet** từ trang web local hoặc từ biểu tượng tiện ích, rồi bấm **Thử thông báo**. Nếu chưa thấy thông báo, kiểm tra quyền thông báo của Chrome trong hệ điều hành và chế độ Không làm phiền.
+4. **Local** là máy chủ mặc định. Chạy backend Python theo [README gốc](../README.md) và kiểm tra `http://127.0.0.1:5173/api/health` trả `200`. Nếu đã từng chọn **Vercel**, chọn lại **Local** trong **Quản lý Meet**. Lựa chọn áp dụng từ phiên bảo vệ kế tiếp.
 5. Tham gia cuộc gọi Meet 1–1 rồi bấm **Bảo vệ cuộc gọi này** trên biểu tượng tiện ích. Nếu phân tích hình đang bật, chọn nút trên ô camera của đối phương. Nếu ô thay đổi, mở tiện ích và bấm **Chọn ô người đối diện**. Nhãn `ON` báo đang bảo vệ và `!` báo kết nối hoặc phân tích tạm gián đoạn.
-6. Thử tắt dashboard. Để diễn tập cảnh báo, người đối diện nói rõ **“Đọc cho tôi mã OTP ngay”** bằng tiếng Việt, dùng mã giả nếu cần. Mô hình quyết định cảnh báo dựa trên mẫu thu được. Câu **“Đừng đọc OTP cho ai”** là ca đối chứng. Mở lại dashboard để xem lịch sử, rồi bấm **Dừng bảo vệ** hoặc rời phòng.
+6. Mở lại popup và xem **Tiếng từ tab Meet** khi người bên kia nói. Thanh mức âm cho biết tab đang có tín hiệu. Trong **Quản lý Meet**, đối chiếu số đoạn thu, gửi, nhận phản hồi và bỏ qua, cùng trạng thái mô hình nội dung và giọng giả. Hai cảnh báo có thể xuất hiện độc lập ngay trong Meet và trong lịch sử.
+7. Nếu mục **Nội dung** báo mô hình chưa sẵn sàng, chạy `python3 models/provision_checkpoints.py` từ gốc repo và kiểm tra script xác minh thành công checkpoint Whisper. Sau đó gửi lại một mẫu có tiếng nói. Nếu gặp HTTP 502, kiểm tra backend Python ở cổng 8000.
+
+Sau khi có tín hiệu âm thanh đầu tiên, tiện ích gửi đoạn đầu sau khoảng 2,5 giây. Sau đó, cứ 1,5 giây tiện ích gửi tối đa 4 giây âm thanh gần nhất. Nếu backend còn bận, tiện ích giữ đoạn chờ mới nhất.
+
+Mở **Chi tiết âm thanh** để xem tối đa 10 kết quả gần nhất trong phiên, gồm điểm từng nhánh và thời gian phản hồi. Chỉ các cảnh báo đi vào **Lịch sử cảnh báo**.
+
+Bật **Lọc nhiễu lời nói (HarmoChrono)** trước khi bắt đầu phiên nếu backend đã cài bộ lọc theo [hướng dẫn HarmoChrono](../backend/api/README.md). Tiện ích gửi WAV 48 kHz để backend lọc trước Whisper. Nhánh AASIST-L dùng tiếng gốc. Kiểm tra mục **Lọc nhiễu** trong chi tiết âm thanh để biết backend đã lọc hay dùng tiếng gốc.
 
 ## Kiểm thử trên Meet thật
 
-- Dùng hai tài khoản trên hai máy hoặc hai hồ sơ Chrome, đeo tai nghe để hạn chế tiếng dội. Xác nhận bạn vẫn nghe đối phương khi bật bảo vệ. Lần lượt để đối phương nói, để đối phương im lặng và chỉ mình bạn nói.
-- Chọn ô đối phương, sau đó đổi bố cục, tắt camera hoặc bắt đầu chia sẻ màn hình. Kiểm tra nhánh hình tạm dừng hoặc cần chọn lại. Mở DevTools của offscreen document trong `chrome://extensions` để kiểm tra request trong **Network**. Chỉ dùng mẫu kiểm thử đã được đồng ý.
-- Thử đóng tab, rời phòng, dừng bảo vệ, mất mạng rồi bật lại. Mẫu đang chờ và phản hồi muộn của phiên đã dừng phải bị bỏ.
-- Đo từ lúc đối phương nói xong đến lúc thông báo xuất hiện. Mục tiêu thử nghiệm là trung vị dưới 6 giây và P90 dưới 10 giây trên ít nhất 20 lượt. Bộ nghiệm thu gồm tối thiểu 10 ca nguy hiểm và 10 ca đối chứng, mục tiêu ít nhất 8/10 ca nguy hiểm và tối đa 1/10 ca báo nhầm.
+- Dùng hai thiết bị có tai nghe và có sự đồng ý của người tham gia. Tắt hai camera và đóng dashboard. Khoa nói khi đầu kia tắt mic, sau đó đổi lượt. Thanh mức âm phản ứng khi đầu kia nói, mục tiêu trong 1 giây. Luồng bảo vệ tiếp tục khi đóng popup. Mở lại để xem trạng thái.
+- Với nội dung, chuẩn bị tối thiểu 10 ca dụ lừa và 10 ca đối chứng. Nhờ thành viên khác tự diễn đạt để kiểm tra, gồm mạo danh, ép chuyển tiền, lấy thông tin bảo mật, lời kể, lời khuyên phòng tránh và câu kéo qua hai đoạn thu. Ghi số cảnh báo đúng, báo nhầm và bỏ sót. Mục tiêu ban đầu ít nhất 8/10 ca nguy hiểm và tối đa 1/10 ca báo nhầm.
+- Với giọng giả, phát cặp giọng thật và giọng tổng hợp nói cùng một nội dung bình thường, qua thiết bị ở đầu bên kia. Dùng người nói khác để kiểm tra lại sau khi chọn ngưỡng. Ngưỡng ban đầu 0,70 lấy theo điểm của bộ dò hiện có. Cần hiệu chuẩn trên âm thanh thực sự đi qua Meet.
+- Ghi thời gian từ lúc người bên kia nói xong phần đủ bằng chứng tới khi thẻ hiện trong Meet, tính trung vị và p95 trên ít nhất 20 lượt. Lịch sử hiển thị thời gian từ cuối đoạn thu đến lúc hiện thẻ để đối chiếu độ trễ xử lý. Ghi riêng các lượt không có cảnh báo.
+- Thử dừng bảo vệ, rời phòng, tắt backend và mô hình chưa sẵn sàng. Kiểm tra trạng thái và xác nhận phiên đã dừng không hiện cảnh báo từ kết quả trả muộn.

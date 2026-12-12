@@ -8,6 +8,10 @@
   "externally_connectable": {
     "matches": ["https://deepfake-voice-scam-detection.vercel.app/*", "http://127.0.0.1/*"]
   },
+  "content_scripts": [{
+    "matches": ["http://127.0.0.1/*", "https://deepfake-voice-scam-detection.vercel.app/*"],
+    "js": ["dashboard.js"]
+  }],
   "action": { "default_popup": "popup.html", "default_icon": "shield.png" },
   "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+Y" } } },
   "background": { "service_worker": "worker.js", "type": "module" }

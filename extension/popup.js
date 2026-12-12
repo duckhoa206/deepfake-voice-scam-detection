@@ -5,7 +5,6 @@ const status = document.querySelector("#status");
 const start = document.querySelector("#start");
 const pick = document.querySelector("#pick");
 const localLink = new URL("/#quan-ly", local);
-localLink.searchParams.set("extension", chrome.runtime.id);
 document.querySelector("#local").href = localLink.href;
 
 async function send(action) {
@@ -14,9 +13,23 @@ async function send(action) {
   return result;
 }
 
+function renderAudio(channel) {
+  document.querySelector("#audio").hidden = !channel || channel.phase === "off";
+  if (!channel || channel.phase === "off") return;
+  const ended = channel.phase === "ended";
+  const stale = Date.now() - (channel.lastInput ?? 0) > 1500;
+  const rms = ended || stale ? 0 : channel.rms;
+  document.querySelector("#audio-meter").value = Math.min(1, rms * 8);
+  document.querySelector("#audio-status").textContent = ended
+    ? "Luồng thu đã ngắt. Bật lại bảo vệ để thu tiếp."
+    : stale ? "Chưa nhận tín hiệu từ luồng thu."
+      : rms >= 0.003 ? "Đang nhận tín hiệu âm thanh." : "Đang chờ người bên kia nói.";
+}
+
 async function refresh() {
   const { session } = await send("status");
   const thisCall = session?.tabId === tab.id;
+  renderAudio(thisCall ? session.channels?.audio : null);
   start.hidden = !thisCall && (!meetRoom(tab.url) || Boolean(session));
   start.textContent = thisCall ? "Dừng bảo vệ" : "Bảo vệ cuộc gọi này";
   document.querySelector("#consent").hidden = start.hidden || thisCall;
@@ -28,7 +41,7 @@ async function refresh() {
       ? "Đang lấy mẫu từ ô video đã chọn." : "Hãy chọn ô video đang phát của người đối diện.";
   }
   status.textContent = thisCall
-    ? session.badge === "!" ? "Tạm gián đoạn kết nối máy chủ." : "Bảo vệ đang bật."
+    ? session.badge === "!" ? "Một nguồn phân tích đang gián đoạn." : "Bảo vệ đang bật."
     : session ? "Tiện ích đang bảo vệ một tab khác." : "Mở một cuộc gọi Google Meet để bật bảo vệ.";
   start.onclick = async () => {
     start.disabled = true;
@@ -54,6 +67,9 @@ async function refresh() {
 
 try {
   await refresh();
+  setInterval(() => {
+    if (!start.disabled) void refresh().catch(error => { status.textContent = error.message; });
+  }, 250);
 } catch (error) {
   status.textContent = error.message;
 }
