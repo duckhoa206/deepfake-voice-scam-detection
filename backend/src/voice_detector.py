@@ -7,6 +7,7 @@ import importlib.util
 import json
 import logging
 import math
+import os
 from pathlib import Path
 import re
 import struct
@@ -30,6 +31,11 @@ CHECKPOINTS = MODEL_ROOT / "checkpoints"
 MANIFEST = MODEL_ROOT / "voice-checkpoints.json"
 AASIST = "clovaai/aasist"
 WHISPER = "openai/whisper-base"
+VI_PROBE = "vi_whisper_probe.joblib"
+VI_PROBE_FORMAT = "whisper-base-speech-mean-std-v1"
+VI_PROBE_WEIGHT = 0.80
+BENIGN_INTENT_THRESHOLD = 0.30
+BENIGN_VOICE_SCORE_CAP = 0.69
 EMBEDDING = "intfloat/multilingual-e5-small"
 WHISPER_INITIAL_PROMPT = (
     "Cuộc gọi điện thoại tiếng Việt về ngân hàng, mã OTP, chuyển khoản, công an, xác minh tài khoản."
@@ -38,6 +44,7 @@ LOG = logging.getLogger(__name__)
 _acoustic_lock = Lock()
 _whisper_lock = Lock()
 _embedding_lock = Lock()
+_isolation_lock = Lock()
 
 
 @dataclass(frozen=True)
@@ -59,6 +66,8 @@ class VoiceResult:
     duration_s: float
     source_sample_rate_hz: int
     narrowband: bool
+    context_audio: str = "original"
+    vi_probe_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +167,10 @@ def _runs(mask: np.ndarray, length: int):
 
 def _preprocess(wav_bytes: bytes) -> _Audio:
     samples, rate = _read_wav(wav_bytes)
+    return _preprocess_samples(samples, rate)
+
+
+def _preprocess_samples(samples: np.ndarray, rate: int) -> _Audio:
     frames = len(samples)
     if frames and rate != SAMPLE_RATE:
         divisor = math.gcd(rate, SAMPLE_RATE)
@@ -284,7 +297,52 @@ def _score_acoustic(audio: _Audio) -> tuple[float, tuple[float, float]]:
     return float(score), (start / SAMPLE_RATE, min((start + WINDOW) / SAMPLE_RATE, duration))
 
 
-def _transcribe(audio: _Audio) -> list[_Segment]:
+def _pool_whisper(hidden, sample_counts):
+    """Pool only encoder frames backed by audio (20 ms per frame)."""
+    import torch
+
+    hidden = hidden.float()
+    lengths = torch.as_tensor(sample_counts, device=hidden.device)
+    lengths = ((lengths + 319) // 320).clamp(min=1, max=hidden.shape[1])
+    mask = torch.arange(hidden.shape[1], device=hidden.device) < lengths[:, None]
+    mask = mask.unsqueeze(-1)
+    mean = (hidden * mask).sum(dim=1) / lengths[:, None]
+    variance = ((hidden - mean[:, None]).square() * mask).sum(dim=1) / lengths[:, None]
+    return torch.cat((mean, variance.sqrt()), dim=1)
+
+
+@cache
+def _load_vi_probe():
+    try:
+        manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        entry = manifest.get(VI_PROBE, {})
+        digest = entry.get("sha256")
+        if digest is None:
+            return None
+        if entry["encoder_revision"] != manifest[WHISPER]["revision"] or entry["format"] != VI_PROBE_FORMAT:
+            raise ValueError("incompatible Vietnamese probe")
+        import joblib
+
+        with (CHECKPOINTS / VI_PROBE).open("rb") as artifact:
+            if hashlib.file_digest(artifact, "sha256").hexdigest() != digest:
+                raise ValueError("Vietnamese probe checksum mismatch")
+            artifact.seek(0)
+            probe = joblib.load(artifact)
+        if probe["format"] != VI_PROBE_FORMAT or probe["encoder_revision"] != entry["encoder_revision"]:
+            raise ValueError("invalid Vietnamese probe metadata")
+        weights = np.asarray(probe["weights"], dtype=np.float64)
+        offsets = np.asarray(probe["offsets"], dtype=np.float64)
+        if (weights.ndim != 2 or not len(weights) or weights.shape[1] != 1024
+                or offsets.shape != (len(weights),)
+                or not np.isfinite(weights).all() or not np.isfinite(offsets).all()):
+            raise ValueError("invalid Vietnamese probe weights")
+        return weights, offsets
+    except Exception:
+        LOG.exception("Vietnamese probe unavailable; using AASIST-L")
+        return None
+
+
+def _transcribe(audio: _Audio, *, probe_result: list[float] | None = None) -> list[_Segment]:
     import torch
 
     with _whisper_lock:
@@ -292,11 +350,32 @@ def _transcribe(audio: _Audio) -> list[_Segment]:
     features = processor(audio.samples, sampling_rate=SAMPLE_RATE, return_tensors="pt",
                          return_attention_mask=True)
     prompt_ids = processor.get_prompt_ids(WHISPER_INITIAL_PROMPT, return_tensors="pt")
-    with torch.inference_mode():
-        output = model.generate(
-            **features, task="transcribe", language="vi", do_sample=False, num_beams=1,
-            prompt_ids=prompt_ids, return_timestamps=True, return_segments=True,
-        )
+    probe = _load_vi_probe() if probe_result is not None else None
+    with _whisper_lock, torch.inference_mode():
+        # Whisper may retry decoding. Capture the first encoder output for this request.
+        # Keep the hook scoped to generate so concurrent requests cannot share outputs.
+        hook = None
+        if probe is not None:
+            def score_encoder(_module, _inputs, output):
+                if not probe_result:
+                    try:
+                        pooled = _pool_whisper(output.last_hidden_state, [len(audio.samples)])
+                        weights, offsets = probe
+                        score = float(expit(weights @ pooled[0].cpu().numpy() + offsets).mean())
+                        if math.isfinite(score):
+                            probe_result.append(score)
+                    except Exception:
+                        LOG.exception("Vietnamese probe inference failed; using AASIST-L")
+
+            hook = model.get_encoder().register_forward_hook(score_encoder)
+        try:
+            output = model.generate(
+                **features, task="transcribe", language="vi", do_sample=False, num_beams=1,
+                prompt_ids=prompt_ids, return_timestamps=True, return_segments=True,
+            )
+        finally:
+            if hook is not None:
+                hook.remove()
     segments = []
     length = len(audio.samples)
     for segment in output["segments"][0]:
@@ -532,13 +611,38 @@ def _score_hybrid_context(segments: list[_Segment]) -> tuple[float | None, tuple
     return max(lexical, semantic), evidence
 
 
-def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None) -> VoiceResult:
+@cache
+def _load_isolator(model_path: str):
+    from harmochrono import VoiceIsolator
+
+    return VoiceIsolator(model_path, threads=4)
+
+
+def _isolate_context(samples: np.ndarray, rate: int) -> _Audio | None:
+    model_path = os.environ.get("HARMOCHRONO_MODEL")
+    if not model_path or rate != 48_000 or not 0 < len(samples) <= 5 * rate:
+        return None
+    try:
+        with _isolation_lock:
+            cleaned = _load_isolator(model_path).process_array(samples, sample_rate=rate)
+        if cleaned.shape != samples.shape or not np.isfinite(cleaned).all():
+            raise ValueError("invalid HarmoChrono output")
+        return _preprocess_samples(cleaned, rate)
+    except Exception:
+        LOG.exception("HarmoChrono failed, using original audio for context")
+        return None
+
+
+def analyze_voice(
+    wav_bytes: bytes, *, source_sample_rate_hz: int | None = None, enhance_context: bool = False,
+) -> VoiceResult:
     """Analyze a WAV locally. Raise ValueError for malformed or unsupported media."""
     if source_sample_rate_hz is not None and (
         type(source_sample_rate_hz) is not int or source_sample_rate_hz <= 0
     ):
         raise ValueError("invalid source sample rate")
-    audio = _preprocess(wav_bytes)
+    samples, rate = _read_wav(wav_bytes)
+    audio = _preprocess_samples(samples, rate)
     source_rate = source_sample_rate_hz or audio.wav_rate
     voice = context = interval = None
     evidence = ()
@@ -550,14 +654,29 @@ def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None)
         except Exception:
             LOG.exception("AASIST-L inference failed")
             branches["voice"] = "model_unavailable"
-    if audio.speech_samples >= SAMPLE_RATE // 2:
+    isolated = _isolate_context(samples, rate) if enhance_context else None
+    context_audio = isolated if isolated is not None else audio
+    probe_result = []
+    if context_audio.speech_samples >= SAMPLE_RATE // 2:
         try:
-            context, evidence = _score_hybrid_context(_transcribe(audio))
+            if isolated is None and audio.speech_samples >= SAMPLE_RATE:
+                segments = _transcribe(audio, probe_result=probe_result)
+            else:
+                segments = _transcribe(context_audio)
+            context, evidence = _score_hybrid_context(segments)
             if context is not None:
                 branches["context"] = "ok"
         except Exception:
             LOG.exception("Whisper inference failed")
             branches["context"] = "model_unavailable"
+    vi_probe_score = probe_result[0] if probe_result else None
+    if vi_probe_score is not None:
+        voice = (vi_probe_score if voice is None
+                 else VI_PROBE_WEIGHT * vi_probe_score + (1 - VI_PROBE_WEIGHT) * voice)
+        branches["voice"] = "ok"
+    # The API uses the maximum branch score and starts high risk at 0.70.
+    if voice is not None and context is not None and context < BENIGN_INTENT_THRESHOLD:
+        voice = min(voice, BENIGN_VOICE_SCORE_CAP)
     if voice is not None or context is not None:
         status = "analyzed"
     elif "model_unavailable" in branches.values():
@@ -567,4 +686,5 @@ def analyze_voice(wav_bytes: bytes, *, source_sample_rate_hz: int | None = None)
     return VoiceResult(
         status, voice, context, branches, tuple(dict.fromkeys(item.rule for item in evidence)),
         evidence, interval, audio.wav_frames / audio.wav_rate, source_rate, source_rate <= 8000,
+        "harmochrono" if isolated is not None else "original", vi_probe_score,
     )

@@ -184,6 +184,33 @@ class VoiceDetectorTest(unittest.TestCase):
         self.assertEqual(vd._score_context(segments),
                          (0.9, (vd.Evidence("request_otp", 6, 7),)))
 
+    def test_probe_reuses_transcription_encoder_and_caps_benign_audio(self):
+        wav = pcm_wav(tone(1.5))
+        processor = Mock(return_value={"input_features": torch.zeros(1, 80, 3000)})
+        processor.decode.return_value = "Chiều nay mấy giờ nhóm mình họp vậy?"
+        encoder = torch.nn.Identity()
+        encoder_output = Mock(last_hidden_state=torch.zeros(1, 1500, 512))
+        model = Mock(get_encoder=Mock(return_value=encoder))
+
+        def generate(**_kwargs):
+            encoder(encoder_output)
+            return {"segments": [[{"start": 0, "end": 1.5, "tokens": torch.tensor([1])}]]}
+
+        model.generate.side_effect = generate
+        weights, offsets = np.zeros((1, 1024)), np.array([4.0])
+        for intent, expected in ((0.0, 0.69), (0.8, 0.80 * vd.expit(4.0) + 0.18)):
+            with self.subTest(intent=intent), \
+                 patch.object(vd, "_load_whisper", return_value=(processor, model)), \
+                 patch.object(vd, "_load_vi_probe", return_value=(weights, offsets)), \
+                 patch.object(vd, "_score_acoustic", return_value=(0.9, (0, 1.5))), \
+                 patch.object(vd, "_score_hybrid_context", return_value=(intent, ())):
+                result = vd.analyze_voice(wav)
+                self.assertAlmostEqual(result.vi_probe_score, vd.expit(4.0))
+                self.assertAlmostEqual(result.voice_fake_score, expected)
+                self.assertEqual(result.scam_intent_score, intent)
+        self.assertEqual(model.generate.call_count, 2)
+        self.assertFalse(encoder._forward_hooks)
+
     def test_acoustic_windows_and_label_order(self):
         for length, offsets in ((64_599, [0]), (64_600, [0]), (64_601, [0, 1]),
                                 (96_901, [0, 32_300, 32_301])):
@@ -242,7 +269,9 @@ import time
 from unittest.mock import patch
 
 import torch
-from src.voice_detector import _Segment, _score_context, _score_hybrid_context, analyze_voice
+from src.voice_detector import (
+    _Segment, _preprocess, _score_acoustic, _score_context, _score_hybrid_context, analyze_voice,
+)
 
 torch.set_num_threads(2)
 torch.set_num_interop_threads(1)
@@ -255,8 +284,12 @@ with patch.object(socket.socket, 'connect', side_effect=AssertionError('network 
         result = analyze_voice(wav)
         times.append(time.perf_counter() - start)
         assert result.branches == {'voice': 'ok', 'context': 'ok'}, result.branches
-        assert 0.70 <= result.voice_fake_score <= 1
+        assert 0 <= result.voice_fake_score <= 1
         assert 0 <= result.scam_intent_score <= 1
+        if result.scam_intent_score < 0.30:
+            assert result.voice_fake_score < 0.70
+    aasist_score, _ = _score_acoustic(_preprocess(wav))
+    assert 0.70 <= aasist_score <= 1
     real = analyze_voice(Path(sys.argv[2]).read_bytes())
     assert real.branches == {'voice': 'ok', 'context': 'ok'}, real.branches
     assert real.voice_fake_score < 0.70, real.voice_fake_score
