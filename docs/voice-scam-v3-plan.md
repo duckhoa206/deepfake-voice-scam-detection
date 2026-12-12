@@ -15,7 +15,11 @@
 
 | ID | Người / agent | Giờ bắt đầu → kết thúc | Trạng thái | File, lệnh, kết quả hoặc blocker | Bước tiếp |
 |---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| A1 | Codex | 20:43:42 → 20:44:24 | done | Ngày 12/12/2026, UTC+7. T+60 là 21:43:42, T+120 là 22:43:42. HEAD `1c616eb` trên `feat/voice-and-deploy`, đồng bộ với ref origin cục bộ. Không có sửa đổi tracked lúc bắt đầu, có 12 tệp audio chưa theo dõi trong `tests/`. Hai probe khớp SHA-256 trong manifest. Backend offline đạt 20/20 test trong 31,924 giây. Xem cấu hình và hash bên dưới. | B1 |
+| B1 | Codex | 20:45:13 → 20:45:15 | done | [TSV dev](../models/vi_scam_v3_p0_dev.tsv) có 8 cặp, 16 câu, mỗi lớp 8 câu. Bảy cặp lệch tối đa 1 token. P05 cố ý dùng 8 và 22 token. Sau chuẩn hóa NFC, chữ thường, dấu câu và khoảng trắng, không có câu trùng trong dev, với 161 dòng TSV hiện hành, câu tham chiếu của scorer hay câu literal trong test backend. P07 và P08 chỉ thay thực thể ở cả hai vế. | C1 |
+| C1 | Codex | 20:45:30 → 20:45:46 | done | Chấm chỉ đọc bằng scorer v2. Ở cả 0,70 và 0,72, TP/FP/TN/FN = 2/0/8/6, đúng cả hai vế 2/8 cặp. Có 0/4 lượt đổi mức khi thay thực thể. Hai cặp PIN đều xếp lời bảo vệ PIN cao hơn lời hỏi lấy PIN. | D1 |
+| D1 | Codex | 20:46:20 → 20:47:35 | done | `POST /api/analyze` qua `LocalHandler` thật với hai fixture M4A giải mã sang WAV. Cả hai trả HTTP 200, `analyzed`, voice và context đều `ok`. Họp nhóm `low` (0,392363), tuyển dụng rủi ro `high` (0,916985). | D2 |
+| D2 | Codex | 20:47:39 → 20:48:20 | done | Bàn giao bảng điểm, giới hạn, hướng thử mic thật và giả thuyết về PIN. Kiểm lại SHA-256 các tệp được bảo vệ, in tóm tắt ra terminal. | Kết thúc P0 |
 
 ## Căn cứ và cách đo
 
@@ -26,11 +30,75 @@
 
 ## Giờ đầu · P0 — bàn giao ở phút 60
 
-- [ ] **A1 · Phút 00–10** Ghi trạng thái Git, checkpoint và cấu hình v2 đang chạy, kể cả thay đổi chưa commit. Chạy kiểm tra backend từ root theo báo cáo §5 bằng `PYTHONPATH=backend HF_HUB_OFFLINE=1 .venv/bin/python -m unittest discover -s backend/tests -v`. Nếu thiếu checkpoint, ghi blocker và tiếp tục kiểm tra dữ liệu.
-- [ ] **B1 · Phút 10–25** Soạn 6–10 cặp câu mới gần nhau về từ vựng và độ dài nhưng khác ý định. Phủ yêu cầu OTP và lời cảnh báo, ép giữ bí mật, tuyển dụng, thanh toán hợp lệ, scam ngắn và hội thoại thường dài. Thêm hai biến thể chỉ đổi thực thể. Rà trùng với TSV và câu tham chiếu. Dùng làm tập dev chẩn đoán.
-- [ ] **C1 · Phút 25–45** Dùng [đường suy luận hiện tại](../backend/src/voice_detector.py) chấm bộ dev. Ghi độ dài, nhãn, điểm luật, semantic và context. Đếm TP/FP/TN/FN ở 0,70, số cặp đúng cả hai câu và số lần đổi mức khi đổi thực thể. Chọn một nhóm lỗi ưu tiên. Không chỉnh luật hay ngưỡng theo từng câu.
-- [ ] **D1 · Phút 45–55** Thử một file thường và một file rủi ro có sẵn qua /api/analyze. Ghi điểm từng nhánh, mức API và phân biệt thiếu chất lượng với model chưa sẵn sàng. Nếu API bị chặn, ghi lý do và kết quả kiểm tra trực tiếp nếu có.
-- [ ] **D2 · Phút 55–60** Bàn giao nhật ký, bảng kết quả, tình trạng demo v2, phần cần thử trên mic thật và một giả thuyết cho v3. Nêu rõ giới hạn của tập nhỏ. **Mặc định dừng ở phút 60.**
+- [x] **A1 · Phút 00–10** Ghi trạng thái Git, checkpoint và cấu hình v2 đang chạy, kể cả thay đổi chưa commit. Chạy kiểm tra backend từ root theo báo cáo §5 bằng `PYTHONPATH=backend HF_HUB_OFFLINE=1 .venv/bin/python -m unittest discover -s backend/tests -v`. Nếu thiếu checkpoint, ghi blocker và tiếp tục kiểm tra dữ liệu.
+- [x] **B1 · Phút 10–25** Soạn 6–10 cặp câu mới gần nhau về từ vựng và độ dài nhưng khác ý định. Phủ yêu cầu OTP và lời cảnh báo, ép giữ bí mật, tuyển dụng, thanh toán hợp lệ, scam ngắn và hội thoại thường dài. Thêm hai biến thể chỉ đổi thực thể. Rà trùng với TSV và câu tham chiếu. Dùng làm tập dev chẩn đoán.
+- [x] **C1 · Phút 25–45** Dùng [đường suy luận hiện tại](../backend/src/voice_detector.py) chấm bộ dev. Ghi độ dài, nhãn, điểm luật, semantic và context. Đếm TP/FP/TN/FN ở 0,70, số cặp đúng cả hai câu và số lần đổi mức khi đổi thực thể. Chọn một nhóm lỗi ưu tiên. Không chỉnh luật hay ngưỡng theo từng câu.
+- [x] **D1 · Phút 45–55** Thử một file thường và một file rủi ro có sẵn qua /api/analyze. Ghi điểm từng nhánh, mức API và phân biệt thiếu chất lượng với model chưa sẵn sàng. Nếu API bị chặn, ghi lý do và kết quả kiểm tra trực tiếp nếu có.
+- [x] **D2 · Phút 55–60** Bàn giao nhật ký, bảng kết quả, tình trạng demo v2, phần cần thử trên mic thật và một giả thuyết cho v3. Nêu rõ giới hạn của tập nhỏ. **Mặc định dừng ở phút 60.**
+
+### Kết quả P0 ngày 12/12/2026
+
+Run `voice-v3-p0-20261212-204342`, commit `1c616eb`. Chạy trên Intel Core i5-11400H, offline. A1 dùng lệnh unittest ghi trong checklist. C1 và D1 chọn CPU bằng `CUDA_VISIBLE_DEVICES=""`, đặt `OMP_NUM_THREADS=2` và `MKL_NUM_THREADS=2`. E5 chạy FP32. C1 dùng seed Torch 42, không huấn luyện hay lấy mẫu ngẫu nhiên. Split gồm toàn bộ 16 câu dev viết tay. D1 dùng hai fixture hồi quy cố định, không lấy mẫu ngẫu nhiên. v2 dùng AASIST-L, Whisper-base cùng probe âm học và multilingual-e5-small cùng probe Dual-View theo revision trong manifest. D1 chạy với tăng cường ngữ cảnh ở mặc định tắt.
+
+| Tệp | SHA-256 |
+|---|---|
+| `models/checkpoints/vi_whisper_probe.joblib` | `a1c9c8b059f98a32594957ee7a6816d901f3fe2489f559cf1dcd6c3fdb028b04` |
+| `models/checkpoints/vi_scam_text_probe.joblib` | `ac409af5b76fe190e41f8730c62e88811ef5e736364a131b43b02d7e0e629fa3` |
+| `models/voice-checkpoints.json` | `a2fa7edea0ac1e6e2a517a8e5a90080b32c2b531cdd8e12e7ee540828a8a376f` |
+| `models/vi_scam_text_examples.tsv` | `5fc139e751462f1b7f2a6281067585b0f146080d19cb2dbde60e5dfda66e80df` |
+| `models/vi_scam_v3_p0_dev.tsv` | `249aa593a19e46f46e406d1cc6fb1408993067ea2970978358fd6490ea4e1ce1` |
+
+Log A1 ở `/tmp/voice-v3-p0-20261212-204342-unittest.log`. Thư mục tạm `/tmp/voice-v3-p0-20261212-204342/` chứa script và log của các bước còn lại. Từ root, với cấu hình môi trường ở trên cùng `PYTHONPATH=backend HF_HUB_OFFLINE=1`, chạy `.venv/bin/python /tmp/voice-v3-p0-20261212-204342/dev.py validate` cho B1, thay `validate` bằng `score` cho C1 và chạy `.venv/bin/python /tmp/voice-v3-p0-20261212-204342/post_check.py` cho D1. Log tương ứng là `validation.log`, `context.log` và `api.log`.
+
+#### C1 · Điểm ngữ cảnh trên câu chuẩn
+
+Đưa mỗi câu vào một segment để gọi trực tiếp scorer luật, semantic và hybrid trong `voice_detector.py`. Phép đo dùng văn bản chuẩn và bỏ qua ASR. Điểm context bằng max của điểm luật và semantic trên cả 16 câu.
+
+| Cặp | Nhãn | Token | Luật | Semantic | Context |
+|---|---|---:|---:|---:|---:|
+| P01 · OTP | scam | 20 | 0,900000 | 0,950000 | 0,950000 |
+| P01 · OTP | thường | 20 | 0,000000 | 0,000000 | 0,000000 |
+| P02 · Giữ bí mật | scam | 19 | 0,000000 | 0,000000 | 0,000000 |
+| P02 · Giữ bí mật | thường | 19 | 0,000000 | 0,000000 | 0,000000 |
+| P03 · Tuyển dụng | scam | 22 | 0,000000 | 0,605306 | 0,605306 |
+| P03 · Tuyển dụng | thường | 21 | 0,000000 | 0,178050 | 0,178050 |
+| P04 · Chuyển tiền | scam | 19 | 0,850000 | 0,939194 | 0,939194 |
+| P04 · Chuyển tiền | thường | 20 | 0,550000 | 0,027908 | 0,550000 |
+| P05 · Độ dài | scam | 8 | 0,000000 | 0,073717 | 0,073717 |
+| P05 · Độ dài | thường | 22 | 0,000000 | 0,004819 | 0,004819 |
+| P06 · PIN | scam | 21 | 0,000000 | 0,432420 | 0,432420 |
+| P06 · PIN | thường | 21 | 0,000000 | 0,489210 | 0,489210 |
+| P07 · Đổi địa danh | scam | 22 | 0,000000 | 0,605306 | 0,605306 |
+| P07 · Đổi địa danh | thường | 21 | 0,000000 | 0,178050 | 0,178050 |
+| P08 · Đổi ngân hàng | scam | 21 | 0,000000 | 0,493455 | 0,493455 |
+| P08 · Đổi ngân hàng | thường | 21 | 0,000000 | 0,597859 | 0,597859 |
+
+| Ngưỡng dương | TP | FP | TN | FN | Cặp đúng cả hai vế |
+|---|---:|---:|---:|---:|---|
+| 0,70 (API) | 2 | 0 | 8 | 6 | 2/8 (P01, P04) |
+| 0,72 (đối chiếu) | 2 | 0 | 8 | 6 | 2/8 (P01, P04) |
+
+- Trung bình theo số đơn vị tách bằng khoảng trắng là 19,000 token/câu scam và 20,625 token/câu thường. ROC-AUC của quy tắc «câu càng dài càng dễ là scam» là 0,4375 trên bộ này. Kết quả chỉ mô tả phân bố độ dài của tập dev.
+- Đổi Lào → Dubai giữ nguyên điểm trong sai số hiển thị ở cả hai vế. Đổi ACB → VIB tăng 0,061035 ở câu scam và 0,108650 ở câu thường. Cả bốn lượt giữ nguyên mức API và nhãn nhị phân tại 0,70 và 0,72. Hai biến thể dùng lại câu gốc nên được tính là phép kiểm tra độ ổn định trên sáu kịch bản gốc.
+- **Giả thuyết ưu tiên cho v3** · Phân biệt yêu cầu gửi PIN với hướng dẫn tự bảo vệ PIN bằng hành động và người nhận thông tin. Ở P06/P08, semantic gán `request_otp` cho cả hai vế và xếp vế an toàn cao hơn dù độ dài bằng nhau. Kiểm tra giả thuyết trên các cặp PIN mới với cấu hình khóa, đo số cặp xếp đúng và TP/FP tại 0,70.
+
+#### D1 và D2 · Hồi quy API và bàn giao
+
+Gửi đầy đủ request HTTP JSON audio-only vào route thật của `backend/server.py` bằng kết nối trong bộ nhớ. Dùng FFmpeg giải mã M4A, trộn mono và đổi mẫu thành PCM16 16 kHz để đóng gói WAV base64, giữ `source_sample_rate_hz=44100`. Điểm tổng rủi ro (`overall_risk_score` trong bảng bàn giao) lấy từ trường `score` của phản hồi API.
+
+| Fixture | HTTP / trạng thái | `voice_fake_score` | `scam_intent_score` | Điểm tổng (`score`) | Mức | Nhánh (face / voice / context) | Thời gian handler |
+|---|---|---:|---:|---:|---|---|---:|
+| `tests/Voice_group_meeting.m4a` · thường | 200 / `analyzed` | 0,392363 | 0,031864 | 0,392363 | `low` | `absent` / `ok` / `ok` | 16,06 giây (nguội) |
+| `tests/Voice_test_myanmar.m4a` · rủi ro | 200 / `analyzed` | 0,191299 | 0,916985 | 0,916985 | `high` | `absent` / `ok` / `ok` | 3,90 giây (ấm) |
+
+SHA-256 nguồn và WAV tương ứng, theo thứ tự:
+
+- Họp nhóm: `e96d0e710e1c7fbf604eb1f9c3fcdb18392302c1feb2925fa249145f8fb28f00` và `dc327077605410514bdd5b61d1772a514814d807110a5b3d298255033070a537`.
+- Tuyển dụng rủi ro: `15195d3c267be438df7854f414dcb83fc756550fe7e6353d0e32c4b502d48cf8` và `e18b81be2ae6a2174012dc1300bb406850b682c6e2492af80fa6fbe02186ff66`.
+
+Cả hai fixture đủ chất lượng và hai nhánh audio đều suy luận thành công. `insufficient_quality` cho biết audio không đủ chất lượng để chấm, còn `model_unavailable` cho biết mô hình không tải được hoặc suy luận lỗi. A1 đã kiểm thử riêng hai trạng thái này. Mẫu rủi ro lên `high` nhờ ngữ cảnh `job_scam`.
+
+Demo v2 qua hồi quy handler với hai fixture. Cần thử mic thật qua trình duyệt, Vite và `/api/analyze` để đối chiếu câu nói với transcript, kiểm tra cắt đầu/cuối câu và xác nhận các trạng thái trong UI. Bộ dev 16 câu chuẩn và hai fixture đã có chỉ đủ để chẩn đoán và kiểm tra hồi quy. Kết quả chưa đo khả năng tổng quát hóa sang người nói mới, lỗi ASR hay độ chính xác ngoài tập dev.
 
 ## Giờ thứ hai · P1 — chỉ làm khi còn ngân sách
 
