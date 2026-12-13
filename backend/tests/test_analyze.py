@@ -109,3 +109,23 @@ class AnalyzeTest(unittest.TestCase):
             200, {"status": "analyzed", "score": 0.0, "risk_level": "low"},
         ))
         self.assertEqual(self.request(payload), (200, {"status": "insufficient_quality"}))
+
+    @patch("api.analyze.face_model_name", return_value="b0-sprint")
+    @patch("api.analyze.check_media", return_value=[object(), object()])
+    @patch("api.analyze.predict_frame")
+    def test_b0_keeps_live_threshold_and_applies_locked_clip_threshold(self, predict, check_media, model):
+        predict.side_effect = [0.8, 0.8, 0.8, 0.8, 0.9, 0.8256698, 0.8256698, 0.8, None]
+        image = {"media_type": "image", "frames": ["jpeg"]}
+        clip = {"media_type": "video", "frames": ["jpeg", "jpeg"]}
+
+        check_media.return_value = [object()]
+        self.assertEqual(self.request(image), (200, {"status": "analyzed", "score": 0.8, "risk_level": "high"}))
+        check_media.return_value = [object(), object()]
+        self.assertEqual(self.request(clip), (200, {"status": "analyzed", "score": 0.8, "risk_level": "uncertain"}))
+        self.assertEqual(self.request(clip), (200, {"status": "analyzed", "score": 0.875, "risk_level": "high"}))
+        self.assertEqual(self.request(clip)[1]["risk_level"], "high")
+        self.assertEqual(self.request(clip), (200, {"status": "insufficient_quality"}))
+
+    def test_clip_face_threshold_does_not_raise_voice_or_context_threshold(self):
+        result = fuse_scores(0.8, 0.71, None, face_high_threshold=0.825670)
+        self.assertEqual((result["score"], result["risk_level"]), (0.8, "high"))

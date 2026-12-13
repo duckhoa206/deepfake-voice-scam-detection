@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler
 from math import isfinite
 from statistics import mean
 
-from src.detector import predict_frame
+from src.detector import B0_SPRINT, face_model_name, predict_frame
 from src.media import check_media
 from src.timing import measure
 from src.voice_detector import analyze_voice
@@ -18,6 +18,8 @@ MAX_REQUEST_BYTES = 4 * 1024 * 1024
 PEAK_SCORE_WEIGHT = 0.5
 UNCERTAIN_RISK_THRESHOLD = 0.4
 HIGH_RISK_THRESHOLD = 0.7
+# models/artifacts/rtfs-sprint/validation-lock.json, winner.threshold
+B0_SPRINT_CLIP_HIGH_THRESHOLD = 0.8256697605053585
 
 
 def send_json(request, status, result, *, timings=None):
@@ -34,7 +36,8 @@ def send_json(request, status, result, *, timings=None):
     request.wfile.write(body)
 
 
-def fuse_scores(face, voice, context, *, branches=None, reason_codes=(), evidence=()):
+def fuse_scores(face, voice, context, *, branches=None, reason_codes=(), evidence=(),
+                face_high_threshold=HIGH_RISK_THRESHOLD):
     """Combine available branch scores and retain the branch outcomes."""
     scores = {"face": face, "voice": voice, "context": context}
     states = {}
@@ -53,7 +56,10 @@ def fuse_scores(face, voice, context, *, branches=None, reason_codes=(), evidenc
         risk_level = None
     else:
         status = "analyzed"
-        if score >= HIGH_RISK_THRESHOLD:
+        if any(
+            value is not None and value >= (face_high_threshold if name == "face" else HIGH_RISK_THRESHOLD)
+            for name, value in scores.items()
+        ):
             risk_level = "high"
         elif score >= UNCERTAIN_RISK_THRESHOLD:
             risk_level = "uncertain"
@@ -73,7 +79,7 @@ def fuse_scores(face, voice, context, *, branches=None, reason_codes=(), evidenc
     }
 
 
-def _score_face(request, frames, timings=None):
+def _score_face(request, frames, timings=None, *, min_scored_frames=1):
     scores = []
     try:
         for frame in frames:
@@ -83,7 +89,7 @@ def _score_face(request, frames, timings=None):
     except Exception as exc:
         request.log_error("Detector unavailable: %s", exc)
         return None, "model_unavailable"
-    if not scores:
+    if len(scores) < min_scored_frames:
         return None, "insufficient_quality"
     score = (1 - PEAK_SCORE_WEIGHT) * mean(scores) + PEAK_SCORE_WEIGHT * max(scores)
     return score, "ok"
@@ -96,6 +102,9 @@ def _analyze(request, payload, timings=None):
         media_type = "image" if len(payload["frames"]) == 1 else "video"
         payload = {**payload, "media_type": media_type}
     media_type = payload.get("media_type")
+    b0_clip = media_type == "video" and face_model_name() == B0_SPRINT
+    face_high_threshold = B0_SPRINT_CLIP_HIGH_THRESHOLD if b0_clip else HIGH_RISK_THRESHOLD
+    min_scored_frames = 2 if b0_clip else 1
     has_audio = "audio_wav" in payload
     enhance_context = payload.get("enhance_context", False)
     if "enhance_context" in payload and (media_type != "audio" or type(enhance_context) is not bool):
@@ -118,11 +127,14 @@ def _analyze(request, payload, timings=None):
         wav = base64.b64decode(encoded_wav, validate=True)
         voice = analyze_voice(wav, source_sample_rate_hz=source_rate, enhance_context=enhance_context)
         with measure(timings, "face_total"):
-            face_score, face_state = (None, "absent") if frames is None else _score_face(request, frames, timings)
+            face_score, face_state = (None, "absent") if frames is None else _score_face(
+                request, frames, timings, min_scored_frames=min_scored_frames,
+            )
         result = fuse_scores(
             face_score, voice.voice_fake_score, voice.scam_intent_score,
             branches={"face": face_state, **voice.branches},
             reason_codes=voice.reason_codes, evidence=voice.evidence,
+            face_high_threshold=face_high_threshold,
         )
         result["voice_signal_score"] = voice.voice_signal_score
         if enhance_context:
@@ -130,8 +142,10 @@ def _analyze(request, payload, timings=None):
         return result
 
     with measure(timings, "face_total"):
-        face_score, face_state = _score_face(request, frames, timings)
-    result = fuse_scores(face_score, None, None, branches={"face": face_state})
+        face_score, face_state = _score_face(request, frames, timings, min_scored_frames=min_scored_frames)
+    result = fuse_scores(
+        face_score, None, None, branches={"face": face_state}, face_high_threshold=face_high_threshold,
+    )
     if result["status"] == "analyzed":
         return {key: result[key] for key in ("status", "score", "risk_level")}
     return {"status": result["status"]}

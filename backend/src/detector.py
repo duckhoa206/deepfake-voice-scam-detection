@@ -11,7 +11,9 @@ from PIL import Image
 from src.timing import measure
 
 
-CHECKPOINTS = Path(getenv("FACE_CHECKPOINT_ROOT", Path(__file__).resolve().parents[2] / "models" / "checkpoints"))
+MODEL_ROOT = Path(__file__).resolve().parents[2] / "models"
+CHECKPOINTS = Path(getenv("FACE_CHECKPOINT_ROOT", MODEL_ROOT / "checkpoints"))
+B0_SPRINT = "b0-sprint"
 CHECKPOINT = (
     CHECKPOINTS
     / "dima806"
@@ -22,9 +24,18 @@ REQUIRED_FILES = ("config.json", "preprocessor_config.json", "model.safetensors"
 LOAD_LOCK = Lock()
 
 
+def face_model_name():
+    return getenv("FACE_MODEL", "xception")
+
+
 @cache
 def _load_detector():
-    face_model = getenv("FACE_MODEL", "xception")
+    face_model = face_model_name()
+    if face_model == B0_SPRINT:
+        from src.b0_sprint import load_detector
+
+        checkpoint = MODEL_ROOT / "artifacts/rtfs-sprint/b0-rtfs-sprint.pth"
+        return load_detector(checkpoint, CHECKPOINTS / "yunet/face_detection_yunet_2023mar.onnx")
     if face_model == "xception":
         from src.xception import load_detector
 

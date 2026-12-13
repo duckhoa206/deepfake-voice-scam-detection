@@ -124,6 +124,14 @@ Mỗi khung hình cần đúng một khuôn mặt do YuNet phát hiện. Khi m�
 
 Xception đọc `FACE_PADDING` nếu cần chạy đối chứng. Để tái lập pilot SWAN-DF cũ có padding 15%, đặt rõ `FACE_MODEL=xception FACE_PADDING=0.15`.
 
+### Thử EfficientNet-B0 MLP Sprint ở local
+
+Đặt `FACE_MODEL=b0-sprint` khi chạy backend. Model dùng [checkpoint RTFS Sprint](../../models/artifacts/rtfs-sprint/README.md) với YuNet và padding 0. Đặt `FACE_DEVICE=auto` để dùng CUDA khi có, hoặc chọn `cpu` để chạy trên CPU. Vite trỏ đến backend này bằng `BACKEND_URL`. Đặt lại `FACE_MODEL=xception` và khởi động lại backend để đối chiếu.
+
+Với B0 Sprint, request `media_type="video"` cần ít nhất hai khung có điểm mặt. Điểm mặt của clip là trung bình của điểm trung bình và điểm cao nhất. Nhánh hình ảnh đạt `high` từ ngưỡng khóa 0,825670. Ví dụ clip không tiếng có điểm mặt 0,80 trả `{"status":"analyzed","score":0.8,"risk_level":"uncertain"}`. Clip chỉ có một khung mặt dùng được trả `{"status":"insufficient_quality"}` nếu không có điểm âm thanh. Nhánh âm thanh và ngữ cảnh vẫn xét mức `high` từ 0,70.
+
+Ảnh đơn và khung camera trực tiếp tiếp tục dùng các mốc thử nghiệm 0,40 và 0,70. Hai mốc theo khung chưa được hiệu chỉnh cho B0 Sprint trên webcam.
+
 ### Thử HarmoChrono với mic trực tiếp hoặc Meet
 
 Gửi `{"media_type":"audio","audio_wav":"<WAV PCM16 mono 48 kHz base64>","enhance_context":true}`. Trường `context_audio` là `harmochrono` khi lọc thành công hoặc `original` khi máy chủ dùng tiếng gốc. Gửi `"enhance_context":"true"` hoặc dùng trường này với video trả `400 invalid_media`.

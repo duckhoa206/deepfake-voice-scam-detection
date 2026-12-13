@@ -28,6 +28,7 @@ const micMessages = {
 const micPhases = { queued: "Đang chờ gửi đoạn", sending: "Đang phân tích đoạn" };
 const cameraMessages = {
   analyzed: "Đã phân tích khung hình.",
+  stalled: "Cửa sổ chia sẻ chưa cập nhật hình. Nếu Live Preview đang thu nhỏ, hãy mở lại. Trang sẽ tự phân tích khi hình thay đổi.",
   insufficient_quality: "Chưa đủ hình ảnh để đánh giá. Hãy giữ một khuôn mặt trong khung và thử tăng ánh sáng.",
   model_unavailable: "Mô hình hình ảnh chưa sẵn sàng. Có thể tiếp tục xem camera.",
   unsupported: "Tuyến phân tích hình ảnh chưa khả dụng.",
@@ -37,7 +38,7 @@ const cameraMessages = {
   network_error: "Chưa kết nối được để phân tích hình ảnh. Trang sẽ thử lại.",
   timeout: "Máy chủ phản hồi quá chậm. Trang sẽ thử lại với khung hình mới.",
 };
-const noServerResult = new Set(["network_error", "timeout", "capture_error"]);
+const noServerResult = new Set(["network_error", "timeout", "capture_error", "stalled"]);
 const riskLabels = { low: "Nghi vấn thấp", uncertain: "Chưa thể kết luận", high: "Nghi vấn cao" };
 const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 });
 const resultTime = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -195,12 +196,12 @@ export default function LiveCamera({ statusTarget, navigation, liveLink }) {
       } else if (!high) {
         setToast(current => current?.source === "camera" ? null : current);
       }
-    }, centerOnly);
+    }, { centerOnly, shareWindow });
     return () => {
       controller.abort();
       cameraMonitor.current = null;
     };
-  }, [analyze, camera, centerOnly, rememberResult]);
+  }, [analyze, camera, centerOnly, rememberResult, shareWindow]);
 
   useEffect(() => {
     if (camera !== "on" || !centerOnly) return;
@@ -328,8 +329,11 @@ export default function LiveCamera({ statusTarget, navigation, liveLink }) {
           : "Camera đã ngắt kết nối. Kiểm tra nguồn rồi bật lại.");
       });
       video.current.srcObject = current.stream;
-      await video.current.play();
-      if (cameraSession.current === current) setCamera("on");
+      const playback = video.current.play();
+      // A shared window can pause before the first frame arrives.
+      if (shareWindow) setCamera("on");
+      await playback;
+      if (!shareWindow && cameraSession.current === current) setCamera("on");
     } catch (error) {
       if (cameraSession.current !== current) return;
       if (shareWindow) {
