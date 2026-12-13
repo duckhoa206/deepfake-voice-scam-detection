@@ -91,7 +91,9 @@ export default function LiveCamera({ statusTarget, navigation, liveLink }) {
   }, []);
   const [devices, setDevices] = useState([]);
   const [source, setSource] = useState("");
-  const [toast, setToast] = useState(null);
+  const [cameraToast, setCameraToast] = useState(null);
+  const [micToast, setMicToast] = useState(null);
+  const toast = micToast ?? cameraToast;
   const [toastHovered, setToastHovered] = useState(false);
   const [toastFocused, setToastFocused] = useState(false);
 
@@ -160,32 +162,38 @@ export default function LiveCamera({ statusTarget, navigation, liveLink }) {
   }, [camera]);
 
   useEffect(() => {
-    if (!toast) return;
-    if ((toast.source === "camera" && camera !== "on") || (toast.source === "mic" && mic !== "on")) {
-      setToast(null);
+    if (!toast) {
       setToastHovered(false);
       setToastFocused(false);
       return;
     }
-    if (toastHovered || toastFocused) return;
-    const timer = setTimeout(() => setToast(null), 8000);
+    if (toast.ongoing || toastHovered || toastFocused) return;
+    const clearToast = toast.source === "camera" ? setCameraToast : setMicToast;
+    const timer = setTimeout(() => clearToast(current => current === toast ? null : current), 8000);
     return () => clearTimeout(timer);
-  }, [camera, mic, toast, toastHovered, toastFocused]);
+  }, [toast, toastHovered, toastFocused]);
 
   useEffect(() => {
     if (camera !== "on") return;
     const controller = new AbortController();
     cameraMonitor.current = controller;
-    let wasHigh = false;
+    let highSamples = 0;
     void monitorCamera(video.current, controller.signal, analyze, result => {
       if (controller.signal.aborted) return;
       setCameraResult(result);
-      if (!noServerResult.has(result.status)) rememberResult("camera", ++frameSequence.current, result);
-      if (result.status !== "analyzed") return;
-      if (result.risk === "high" && !wasHigh) {
-        setToast({ result: "high", title: "Hình ảnh có mức nghi vấn cao", source: "camera" });
+      rememberResult("camera", ++frameSequence.current, result);
+      const high = result.status === "analyzed" && result.risk === "high";
+      highSamples = high ? highSamples + 1 : 0;
+      if (highSamples === 2) {
+        setCameraToast({
+          result: "high",
+          title: "Nhiều khung hình liên tiếp có mức nghi vấn cao",
+          source: "camera",
+          ongoing: true,
+        });
+      } else if (!high) {
+        setCameraToast(current => current?.ongoing ? { ...current, ongoing: false } : current);
       }
-      wasHigh = result.risk === "high";
     });
     return () => {
       controller.abort();
@@ -193,18 +201,13 @@ export default function LiveCamera({ statusTarget, navigation, liveLink }) {
     };
   }, [analyze, camera, rememberResult]);
 
-  function clearToast() {
-    setToastHovered(false);
-    setToastFocused(false);
-    setToast(null);
-  }
-
   function stopCamera(message = "") {
     const current = cameraSession.current;
     cameraSession.current = null;
     cameraMonitor.current?.abort();
     release(current?.stream);
     if (video.current) video.current.srcObject = null;
+    setCameraToast(null);
     setCamera("off");
     setCameraResult(null);
     setCameraError(message);
@@ -221,12 +224,12 @@ export default function LiveCamera({ statusTarget, navigation, liveLink }) {
     setMicProgress("");
     setMicQueue({ waiting: false, skipped: 0 });
     setMicStatus(message);
+    setMicToast(null);
   }
 
   function stopAll() {
     stopCamera();
     stopMic();
-    clearToast();
   }
 
   function stopFromHeader() {
@@ -347,7 +350,7 @@ export default function LiveCamera({ statusTarget, navigation, liveLink }) {
         if (result.status !== "analyzed") return;
         if (result.risk === "high" && !current.high) {
           const reason = result.reason_codes?.[0];
-          setToast({
+          setMicToast({
             result: "high",
             title: "Âm thanh có mức nghi vấn cao",
             detail: typeof reason === "string" ? describeReason(reason) : "",
@@ -416,7 +419,10 @@ export default function LiveCamera({ statusTarget, navigation, liveLink }) {
               onClick={() => {
                 const target = toast.source === "camera" ? cameraButton : micButton;
                 target.current?.focus({ preventScroll: true });
-                clearToast();
+                setToastHovered(false);
+                setToastFocused(false);
+                if (toast.source === "camera") setCameraToast(null);
+                else setMicToast(null);
               }}>×</button>
           </div>}
         </div>
