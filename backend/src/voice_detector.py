@@ -39,7 +39,10 @@ BENIGN_INTENT_THRESHOLD = 0.30
 BENIGN_VOICE_SCORE_CAP = 0.69
 EMBEDDING = "intfloat/multilingual-e5-small"
 SCAM_TEXT_PROBE = "vi_scam_text_probe.joblib"
-SCAM_TEXT_FORMAT = "e5-small-query-scam-v1"
+SCAM_TEXT_FORMAT = "e5-small-dual-view-scam-v2"
+SCAM_TEXT_HIGH = 0.72
+E5_BATCH_SIZE = 128
+E5_MAX_LENGTH = 96
 SCAM_TEXT_TOPICS = (
     "request_otp", "urgent_loan_impersonation", "job_scam",
     "impersonate_authority", "request_fee", "financial_scam",
@@ -396,7 +399,7 @@ def _transcribe(audio: _Audio, *, probe_result: list[float] | None = None) -> li
 
 
 _TOKEN = re.compile(r"\w+|[^\w\s]", re.UNICODE)
-_NEGATION = re.compile(r"\b(?:đừng|không được|tuyệt đối không|cảnh giác với)\b")
+_NEGATION = re.compile(r"\b(?:đừng|không được|tuyệt đối không|cảnh giác)\b")
 _URGENCY = re.compile(r"\b(?:ngay|gấp|lập tức|tài khoản mới)\b")
 _OTP_VARIANTS = {
     ("ô", "tê", "pê"),
@@ -439,9 +442,6 @@ _CONTEXT_RULES = tuple(
         (_LOAN_TOPIC, r"cho (?:anh|chị|em|mình|tớ|cháu|con|cô|chú) (?:vay|mượn)|"
          r"(?:vay|mượn|ứng) (?:đỡ |hộ |giúp )?(?:tiền|một khoản|một ít)",
          r"cần gấp|đang kẹt|đang cần tiền|đổi số|tiền trong tài khoản|ngay bây giờ", 0.78),
-        # Keep common Vietnamese renderings and the Whisper confusions seen on calls.
-        ("job_scam", r"việc nhẹ (?:lương|lưng) cao",
-         r"campuchia|campuchier|cam pu chia|nước ngoài|online|tại nhà|đóng cọc|nộp phí", 0.82),
         ("job_scam", r"tuyển cộng tác viên|làm nhiệm vụ|việc làm online|xuất khẩu lao động",
          r"ứng tiền|đóng cọc|nộp phí|phí giữ chỗ|nạp tiền", 0.80),
         ("financial_scam", r"cam kết (?:lợi nhuận|lãi)|bảo đảm (?:lời|lãi)|bao lỗ|nhân đôi vốn",
@@ -450,14 +450,19 @@ _CONTEXT_RULES = tuple(
 )
 
 
-def _clauses(segments: list[_Segment], *, keep_commas: bool = False):
+_SEMANTIC_TOKEN = re.compile(r"\d+(?:[.,]\d+)+|\w+|[^\w\s]")
+
+
+def _clauses(segments: list[_Segment], *, keep_commas: bool = False, preserve_case: bool = False):
     clause = []
     previous = None
     for segment in segments:
         if previous is not None and segment.start_s - previous.end_s > 1:
             yield clause
             clause = []
-        for token in _TOKEN.findall(unicodedata.normalize("NFC", segment.text.lower())):
+        text = unicodedata.normalize("NFC", segment.text)
+        tokens = _SEMANTIC_TOKEN.findall(text) if preserve_case else _TOKEN.findall(text.lower())
+        for token in tokens:
             if token[0].isalnum() or (keep_commas and token == "," and clause):
                 clause.append((token, segment, segment))
             elif clause:
@@ -568,21 +573,65 @@ def _reference_texts():
     return [text for _, text in _SEMANTIC_SCENARIOS] + list(_BENIGN_CONTEXT)
 
 
+# Proper-name spans are identified from orthography and surrounding entity
+# roles. The lowercase location slot covers transcripts with missing casing.
+_UPPER = "A-ZÀ-ÖØ-ÞĂĐĨŨƠƯ" + "".join(chr(i) for i in range(0x1EA0, 0x1EFA, 2))
+_NAME = rf"[{_UPPER}][^\W_]*(?:[-'][^\W_]+)*"
+_PROPER_NAME = rf"{_NAME}(?:[ -]+{_NAME}){{0,4}}"
+_ORG_CUE = r"ngân hàng|công ty|tập đoàn|tổ chức|quỹ|nhà mạng|bank"
+_ORGANIZATION = re.compile(rf"\b((?i:{_ORG_CUE})\s+){_PROPER_NAME}\b")
+_BRANDED_ORGANIZATION = re.compile(rf"\b{_PROPER_NAME}\s+(?i:bank|corporation|inc|ltd)\b")
+_LOCATION_CUE = r"ở bên|bay sang|sang|đến|tới|ở|tại|qua|bên|thành phố|tỉnh|quận|huyện|nước"
+_LOCATION = re.compile(rf"\b((?i:{_LOCATION_CUE})\s+){_PROPER_NAME}\b")
+_LOCATION_SLOT = re.compile(
+    r"\b((?:ở bên|sang|tại|bên)\s+)"
+    r"(?!(?:anh|chị|em|mình|tôi|bạn|kia|nhà|đó|này)\b)"
+    r"([a-z]+(?:[- ][a-z]+){0,2})(?=\s*(?:,|$)|\s+(?:việc|làm|không)\b)", re.IGNORECASE,
+)
+_NUMBER_WORD = r"không|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín|mười|mươi|mốt|lăm|linh|lẻ|vài|chục"
+_AMOUNT_UNIT = r"trăm|nghìn|ngàn|triệu|tỷ|tỉ"
+_CURRENCY = r"đồng|đô(?: la)?|vnđ|vnd|usd|eur|euro"
+_MONEY = re.compile(
+    rf"(?i)(?<!\w)(?:[$€₫]\s*\d+(?:[.,]\d+)*|"
+    rf"(?:\d+(?:[.,]\d+)*|(?:{_NUMBER_WORD})(?:\s+(?:{_NUMBER_WORD}|{_AMOUNT_UNIT})){{0,8}}?)"
+    rf"(?:\s*(?:{_CURRENCY})\b|(?:\s+(?:{_AMOUNT_UNIT}))+(?:\s+(?:{_CURRENCY}))?\b))"
+)
+
+
+def _delexicalize(text: str) -> str:
+    text = unicodedata.normalize("NFC", text)
+    text = _MONEY.sub("[SỐ_TIỀN]", text)
+    text = _ORGANIZATION.sub(r"\1[TỔ_CHỨC]", text)
+    text = _BRANDED_ORGANIZATION.sub("[TỔ_CHỨC]", text)
+    text = _LOCATION.sub(r"\1[ĐỊA_ĐIỂM]", text)
+    return _LOCATION_SLOT.sub(r"\1[ĐỊA_ĐIỂM]", text)
+
+
+def _text_views(text: str) -> tuple[str, str]:
+    return text.lower(), _delexicalize(text).lower().replace(
+        "[địa_điểm]", "[ĐỊA_ĐIỂM]",
+    ).replace("[tổ_chức]", "[TỔ_CHỨC]").replace("[số_tiền]", "[SỐ_TIỀN]")
+
+
 def _embed(tokenizer, model, texts):
     import torch
 
     with torch.inference_mode():
         inputs = tokenizer([f"query: {text}" for text in texts], padding=True, truncation=True,
-                           max_length=128, return_tensors="pt")
-        hidden = model(**inputs).last_hidden_state
+                           max_length=E5_MAX_LENGTH, return_tensors="pt").to(model.device)
+        hidden = model(**inputs).last_hidden_state.float()
         mask = inputs.attention_mask[..., None]
         pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1)
-        return torch.nn.functional.normalize(pooled, dim=1)
+        return torch.nn.functional.normalize(pooled, dim=1).cpu()
 
 
 def _load_e5():
+    import torch
     from transformers import AutoModel, AutoTokenizer
 
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    name = torch.cuda.get_device_name() if device == "cuda" else "CPU"
+    LOG.info("Semantic encoder device: %s (%s)", name, device)
     directory = _verified_checkpoint(
         EMBEDDING, {"model.safetensors", "config.json", "tokenizer.json",
                     "tokenizer_config.json", "special_tokens_map.json", "sentencepiece.bpe.model"},
@@ -590,7 +639,7 @@ def _load_e5():
     tokenizer = AutoTokenizer.from_pretrained(directory, local_files_only=True)
     model = AutoModel.from_pretrained(
         directory, local_files_only=True, use_safetensors=True,
-    ).to("cpu").eval()
+    ).to(device=device, dtype=torch.float16 if device == "cuda" else torch.float32).eval()
     return tokenizer, model
 
 
@@ -598,11 +647,18 @@ def _load_e5():
 class _TextProbe:
     anchors: np.ndarray
     reference_anchors: np.ndarray
+    centroids: np.ndarray
     topics: tuple[str, ...]
     weights: np.ndarray
     offset: float
-    blend_weights: np.ndarray
-    blend_offset: float
+    calibration_weights: np.ndarray
+    calibration_offsets: np.ndarray
+
+
+def _intent_centroids(anchors, topics):
+    labels = np.asarray(topics)
+    centers = np.stack([anchors[labels == topic].mean(axis=0) for topic in (*SCAM_TEXT_TOPICS, "normal")])
+    return centers / np.linalg.norm(centers, axis=1, keepdims=True)
 
 
 def _load_scam_text_probe(dimension: int) -> _TextProbe | None:
@@ -628,21 +684,21 @@ def _load_scam_text_probe(dimension: int) -> _TextProbe | None:
         topics = tuple(probe["topics"])
         weights = np.asarray(probe["weights"], dtype=np.float32)
         offset = float(probe["offset"])
-        blend_weights = np.asarray(probe["blend_weights"], dtype=np.float32)
-        blend_offset = float(probe["blend_offset"])
-        scenario_count = topics.index("normal")
+        calibration_weights = np.asarray(probe["calibration_weights"], dtype=np.float32)
+        calibration_offsets = np.asarray(probe["calibration_offsets"], dtype=np.float32)
+        n = len(SCAM_TEXT_TOPICS)
         if (anchors.shape != (len(topics), dimension)
-                or reference_anchors.shape != (len(_SEMANTIC_SCENARIOS) + len(_BENIGN_CONTEXT), dimension)
-                or set(topics[:scenario_count]) != set(SCAM_TEXT_TOPICS)
-                or any(topic != "normal" for topic in topics[scenario_count:])
+                or reference_anchors.shape != (len(_reference_texts()), dimension)
+                or not np.allclose(np.linalg.norm(reference_anchors, axis=1), 1, atol=1e-4)
+                or set(topics) != {*SCAM_TEXT_TOPICS, "normal"}
                 or weights.shape != (dimension,) or not np.isfinite(weights).all()
                 or not np.isfinite(offset)
-                or blend_weights.shape != (2,) or not np.isfinite(blend_weights).all()
-                or not np.isfinite(blend_offset)
-                or not np.allclose(np.linalg.norm(anchors, axis=1), 1, atol=1e-4)
-                or not np.allclose(np.linalg.norm(reference_anchors, axis=1), 1, atol=1e-4)):
+                or calibration_weights.shape != (n, 3) or not np.isfinite(calibration_weights).all()
+                or calibration_offsets.shape != (n,) or not np.isfinite(calibration_offsets).all()
+                or not np.allclose(np.linalg.norm(anchors, axis=1), 1, atol=1e-4)):
             raise ValueError("invalid scam text probe vectors")
-        return _TextProbe(anchors, reference_anchors, topics, weights, offset, blend_weights, blend_offset)
+        return _TextProbe(anchors, reference_anchors, _intent_centroids(anchors, topics), topics, weights, offset,
+                          calibration_weights, calibration_offsets)
     except Exception:
         LOG.exception("Scam text probe unavailable; using original semantic anchors")
         return None
@@ -658,36 +714,34 @@ def _load_embedding():
 
 
 def _semantic_clauses(segments: list[_Segment]):
-    for clause in _clauses(segments, keep_commas=True):
+    for clause in _clauses(segments, keep_commas=True, preserve_case=True):
         text = " ".join(word for word, _, _ in clause)
-        # Keep the context around commas (including statements of authority),
-        # but skip sentences with explicit warnings for the semantic scorer.
-        if len(clause) >= 3 and not _NEGATION.search(text):
+        if len(clause) >= 3 and not _NEGATION.search(text.lower()):
             yield text, clause
 
 
-def _text_vector_features(texts, vectors, anchors, topics, weights, offset):
-    # The bank stores scam anchors first, followed by benign anchors.
-    scenario_count = topics.index("normal")
+def _intent_features(vectors, anchors, centroids, topics, weights, offset):
+    labels = np.asarray(topics)
     similarities = np.einsum("bd,ad->ba", vectors, anchors)
-    # Requests for help or a tight schedule alone cannot provide a loan anchor.
-    lacks_loan_request = [not _LOAN_REQUEST.search(text) for text in texts]
-    loan_anchors = [topic == _LOAN_TOPIC for topic in topics]
-    similarities[np.ix_(lacks_loan_request, loan_anchors)] = -np.inf
-    best_anchor = similarities[:, :scenario_count].argmax(axis=1)
-    scam = similarities[np.arange(len(vectors)), best_anchor]
-    benign = similarities[:, scenario_count:].max(axis=1)
-    # E5 cosines are tightly clustered. A relative margin in percentage
-    # points gives the blend a feature on a similar scale to the probe logits.
-    return np.column_stack((vectors @ weights + offset, 100 * (scam - benign))), best_anchor
+    centroid_similarity = np.einsum("bd,ad->ba", vectors, centroids)
+    top_k = []
+    for topic in (*SCAM_TEXT_TOPICS, "normal"):
+        group = similarities[:, labels == topic]
+        k = min(3, group.shape[1])
+        top_k.append(np.partition(group, -k, axis=1)[:, -k:].mean(axis=1))
+    top_k = np.stack(top_k, axis=1)
+    # Use relative cosine margins because E5 cosines are tightly clustered.
+    shape = centroid_similarity[:, :-1].shape
+    return np.stack((
+        np.broadcast_to((np.einsum("bd,d->b", vectors, weights) + offset)[:, None], shape),
+        100 * (centroid_similarity[:, :-1] - centroid_similarity[:, -1:]),
+        100 * (top_k[:, :-1] - top_k[:, -1:]),
+    ), axis=-1)
 
 
-def _score_text_vectors(texts, vectors: np.ndarray, probe: _TextProbe):
-    features, best_anchor = _text_vector_features(
-        texts, vectors, probe.anchors, probe.topics, probe.weights, probe.offset,
-    )
-    scores = expit(features @ probe.blend_weights + probe.blend_offset)
-    return scores, best_anchor
+def _score_text_vectors(vectors: np.ndarray, probe: _TextProbe):
+    features = _intent_features(vectors, probe.anchors, probe.centroids, probe.topics, probe.weights, probe.offset)
+    return expit(np.einsum("btf,tf->bt", features, probe.calibration_weights) + probe.calibration_offsets)
 
 
 def _score_reference_vectors(vectors, anchors):
@@ -702,6 +756,18 @@ def _score_reference_vectors(vectors, anchors):
     return scores, scenario
 
 
+def _score_dual_view(vectors: np.ndarray, probe: _TextProbe) -> np.ndarray:
+    scores = _score_text_vectors(vectors, probe).reshape(-1, 2, len(SCAM_TEXT_TOPICS)).max(axis=1)
+    # Preserve the high-confidence OTP reference path for degraded ASR output.
+    # A benign reference competes with the scam prototypes before this cutoff.
+    reference_scores, scenarios = _score_reference_vectors(vectors[::2], probe.reference_anchors)
+    otp = np.array([_SEMANTIC_SCENARIOS[i][0] == "request_otp" for i in scenarios])
+    eligible = otp & (reference_scores >= SCAM_TEXT_HIGH)
+    intent = SCAM_TEXT_TOPICS.index("request_otp")
+    scores[eligible, intent] = np.maximum(scores[eligible, intent], reference_scores[eligible])
+    return scores
+
+
 def _score_semantic(segments: list[_Segment]) -> tuple[float, Evidence | None]:
     candidates = list(_semantic_clauses(segments))
     if not candidates:
@@ -710,26 +776,24 @@ def _score_semantic(segments: list[_Segment]) -> tuple[float, Evidence | None]:
 
     with _embedding_lock:
         tokenizer, model, references = _load_embedding()
-    vectors = _embed(tokenizer, model, texts).numpy()
+    views = [view for text in texts for view in _text_views(text)]
+    vector_batches = [
+        _embed(tokenizer, model, views[start:start + E5_BATCH_SIZE]).numpy()
+        for start in range(0, len(views), E5_BATCH_SIZE)
+    ]
+    vectors = np.concatenate(vector_batches)
     if not np.isfinite(vectors).all():
         raise ValueError("invalid context embedding")
-    probe = references if isinstance(references, _TextProbe) else None
-    scores, scenario = _score_reference_vectors(vectors, probe.reference_anchors if probe else references)
-    best = int(scores.argmax())
-    score = float(scores[best])
-    code = _SEMANTIC_SCENARIOS[scenario[best]][0] if score > 0 else None
-    if probe is not None:
-        probe_scores, anchors = _score_text_vectors(texts, vectors, probe)
-        if not np.isfinite(probe_scores).all():
-            raise ValueError("invalid scam text scores")
-        candidate = int(probe_scores.argmax())
-        probe_score = float(probe_scores[candidate])
-        # A high-risk match on the same clause can refine an older reason
-        # such as request_transfer into the specific scam scenario.
-        if probe_score >= 0.40 and (probe_score > score or (candidate == best and probe_score >= 0.70)):
-            best = candidate
-            code = probe.topics[anchors[best]]
-        score = max(score, probe_score)
+    if isinstance(references, _TextProbe):
+        scores = _score_dual_view(vectors, references)
+        best, intent = np.unravel_index(scores.argmax(), scores.shape)
+        score = float(scores[best, intent])
+        code = SCAM_TEXT_TOPICS[intent] if score >= 0.40 else None
+    else:
+        scores, scenarios = _score_reference_vectors(vectors[::2], references)
+        best = int(scores.argmax())
+        score = float(scores[best])
+        code = _SEMANTIC_SCENARIOS[scenarios[best]][0] if score > 0 else None
     if code is None:
         return score, None
     clause = clauses[best]

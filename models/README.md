@@ -4,7 +4,34 @@
 
 Thư mục này dành cho mã xử lý mô hình, cấu hình, hướng dẫn tái lập và kết quả đánh giá tóm tắt. Khi bàn giao mô hình cho backend, ghi rõ phiên bản, định dạng đầu vào và ý nghĩa của đầu ra.
 
-Lưu trọng số cục bộ trong `models/checkpoints/` và đầu ra thử nghiệm trong `models/runs/`. Hai thư mục này đã được thêm vào `.gitignore`.
+Lưu trọng số cục bộ trong `models/checkpoints/` và đầu ra thử nghiệm trong `models/runs/`. Repo lưu hai checkpoint nhỏ `vi_whisper_probe.joblib` và `vi_scam_text_probe.joblib`.
+
+## Huấn luyện probe giọng nói tiếng Việt
+
+Từ gốc repo, dùng môi trường Python có PyTorch, Transformers, scikit-learn, PyArrow, Requests và tqdm. Cài FFmpeg có bộ mã hóa AAC và libmp3lame. Chuẩn bị checkpoint Whisper-base đã ghim trong [manifest](voice-checkpoints.json). Lệnh huấn luyện mặc định lấy 900 mẫu mỗi lớp.
+
+```bash
+.venv/bin/python -m pip install -r models/requirements.txt
+.venv/bin/python models/train_vi_spoof_head.py
+```
+
+Script dùng encoder offline. CUDA chạy FP16 với batch 2 mặc định, CPU chạy FP32 với batch 4 và 4 luồng. Có thể đặt `--batch-size 1` trên GPU có ít bộ nhớ trống. Script tải từng shard parquet giới hạn dung lượng và chỉ đọc tối đa 12 giây đầu của mỗi cuộc gọi OneVoice. Thư mục `/tmp/vi_spoof_cache` được dọn khi hoàn tất hoặc khi Python gặp lỗi. Nếu Hub trả HTTP 429, script thử endpoint công khai dự phòng và các corpus tiếng Việt đã cấu hình. Có thể chạy từ snapshot cục bộ với `--onevoice-dir` và `--bonafide-parquet`.
+
+Khi huấn luyện thành công, script lưu trọng số, thông số calibration và báo cáo validation trong `models/checkpoints/vi_whisper_probe.joblib`, rồi ghi SHA-256 vào manifest. `--output` cho phép lưu một probe thử nghiệm ở đường dẫn khác. Backend kiểm tra checksum trước khi đọc joblib. [Thiết kế và cách đọc kết quả](../docs/voice_research.md#probe-whisper-base-cho-giọng-nói-tiếng-việt)
+
+## Huấn luyện probe ý đồ lừa đảo tiếng Việt
+
+Từ gốc repo, chuẩn bị checkpoint `intfloat/multilingual-e5-small` theo [manifest](voice-checkpoints.json) và dùng môi trường Python có các phụ thuộc trong `models/requirements.txt`.
+
+```bash
+.venv/bin/python models/train_vi_scam_text_head.py
+```
+
+Script dùng checkpoint E5 cục bộ. PyTorch tự chọn CUDA nếu khả dụng, hoặc CPU. Script in tên thiết bị, thời gian huấn luyện và VRAM đỉnh trên CUDA. E5 mã hóa theo batch 128 với tối đa 96 token. Script đọc SMS và VIVOS theo luồng, giới hạn số mẫu giữ lại và gom các SMS gần trùng trước khi chia train và validation. [Vietnamese SMS Dataset (CC BY 4.0)](https://huggingface.co/datasets/trannguyenthaituan/vietnamese_sms_dataset) · [VIVOS (CC BY-NC-SA 4.0)](https://doi.org/10.5281/zenodo.7068130) · [Hội thoại biên soạn](vi_scam_text_examples.tsv)
+
+Dữ liệu train che tên địa điểm, tổ chức và số tiền bằng nhãn chung. Backend mã hóa câu gốc và câu đã che thực thể trong cùng một batch, rồi lấy điểm cao hơn theo từng ý định. Sáu bộ hiệu chỉnh logistic kết hợp điểm probe với biên tương đồng cosine so với tâm cụm và ba prototype gần nhất. Mỗi dự đoán dùng để hiệu chỉnh được tính từ fold giữ mẫu đó ngoài probe và kho prototype. Mốc hiệu chỉnh 0,72 ưu tiên precision theo F0,5. API tiếp tục trả `high` theo ngưỡng 0,70 hiện hành.
+
+Script in kết quả validation và lưu checkpoint v2 vào `checkpoints/vi_scam_text_probe.joblib`. Backend kiểm tra SHA-256 và revision của encoder qua manifest. Khi nguồn tải lỗi, script tiếp tục với dữ liệu có sẵn. Dùng `--offline` để chỉ dùng hội thoại biên soạn hoặc `--output` để lưu một bản thử riêng.
 
 ## Face Detection và Face Crop trong backend
 

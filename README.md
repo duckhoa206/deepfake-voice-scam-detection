@@ -1,6 +1,6 @@
-# AI-Scam | Hackathon UTE
+# CallGuard – Anti-Scam: Phát hiện dấu hiệu deepfake và lời thoại lừa đảo trong cuộc gọi
 
-AI-Scam là dự án web thuộc nhánh Anti-Scam của [đề thi Hackathon UTE 2026](docs/%C4%91%E1%BB%81%20thi.pdf).
+CallGuard là dự án web thuộc nhánh Anti-Scam của [đề thi Hackathon UTE 2026](docs/%C4%91%E1%BB%81%20thi.pdf).
 
 ## MVP
 

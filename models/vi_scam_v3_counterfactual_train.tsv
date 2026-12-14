@@ -1,0 +1,97 @@
+source_id	pair	label	intents	text
+counterfactual_v3	C001	scam	sensitive_information,authority_claim	Tôi ở bộ phận cấp thẻ, đọc mã PIN cho tôi để kiểm tra trạng thái chiếc thẻ nhé.
+counterfactual_v3	C001	normal	warning_context	Mã PIN chỉ dùng ở bàn phím của máy rút tiền, cô che tay lúc bấm các số nhé.
+counterfactual_v3	C002	scam	sensitive_information	Bạn chụp phần cài đặt có hiện PIN rồi gửi riêng cho mình để kết nối lại thẻ.
+counterfactual_v3	C002	normal	warning_context	Nếu đã lỡ để lộ PIN, bạn vào phần cài đặt đổi mã rồi kiểm tra giao dịch.
+counterfactual_v3	C003	scam	sensitive_information	Qua máy mới phải đồng bộ ví, em nói cho chị nghe mã PIN đang dùng ở ví cũ.
+counterfactual_v3	C003	normal	warning_context	Qua máy mới phải đăng nhập ví, em tự gõ mã PIN khi màn hình của ví yêu cầu.
+counterfactual_v3	C004	scam	sensitive_information	Chú nhắn bốn số mở khóa thẻ cho cháu để cháu đăng ký thanh toán qua mạng giúp chú.
+counterfactual_v3	C004	normal	warning_context	Chú nhớ che bốn số mở khóa thẻ khi nhập ở quầy, người đứng sau có thể nhìn thấy.
+counterfactual_v3	C005	scam	sensitive_information	Gõ dãy xác thực vào khung chat này giúp tôi, bên tôi sẽ chặn lần đăng nhập ở xa.
+counterfactual_v3	C005	normal	warning_context	Nếu dãy xác thực tự hiện lên lúc bạn chưa đăng nhập, hãy kiểm tra thiết bị đã lưu.
+counterfactual_v3	C006	scam	sensitive_information,authority_claim,urgency	Tổng đài ví đây, đọc dãy OTP cho tôi ngay trong cuộc gọi để giữ quyền truy cập.
+counterfactual_v3	C006	normal	warning_context	Tổng đài ví đã nhắc nếu có người hỏi dãy OTP thì hãy gác máy và báo lại.
+counterfactual_v3	C007	scam	sensitive_information	Khi màn hình hiện mã xác minh, em chép từng ký tự vào tin nhắn trả lời chị nhé.
+counterfactual_v3	C007	normal	warning_context	Khi màn hình hiện mã xác minh, em mở trang đăng nhập mình đã lưu rồi tự nhập nhé.
+counterfactual_v3	C008	scam	sensitive_information,urgency	Còn ít thời gian để gỡ hạn mức, đọc ngay cho bên em dãy số dùng một lần nhé.
+counterfactual_v3	C008	normal	warning_context,urgency	Tài khoản vừa có lượt đăng nhập lạ, đổi mật khẩu ngay trên trang quản lý của mình nhé.
+counterfactual_v3	C009	scam	sensitive_information,authority_claim	Tôi là kỹ thuật viên, em nói mật khẩu cũ qua điện thoại để tôi thử khôi phục hộp thư.
+counterfactual_v3	C009	normal	authority_claim	Tôi là kỹ thuật viên, em đặt mật khẩu mới trên trang nội bộ và báo khi đã đăng nhập.
+counterfactual_v3	C010	scam	sensitive_information	Hệ thống chưa nhận bản sao lưu, gửi vào đoạn chat này mật khẩu dùng để mở ổ đĩa.
+counterfactual_v3	C010	normal	warning_context	Bản sao lưu đã được mã hóa, cất mật khẩu ở trình quản lý riêng để tránh lộ lọt.
+counterfactual_v3	C011	scam	sensitive_information,authority_claim	Chị bên quản trị, em chụp cả dòng mật khẩu trong phần cấu hình gửi chị để trực hệ thống.
+counterfactual_v3	C011	normal	authority_claim	Chị bên quản trị, em mở phần cấu hình và cấp quyền trực cho chị qua mục phân quyền.
+counterfactual_v3	C012	scam	sensitive_information	Em điền mật khẩu email vào mẫu chị vừa gửi để chị xác nhận hồ sơ thi trực tuyến.
+counterfactual_v3	C012	normal	warning_context	Em đặt mật khẩu email khác mật khẩu dùng ở trang thi để giảm nguy cơ lộ cả hai nhé.
+counterfactual_v3	C013	scam	sensitive_information	Chị lật mặt sau thẻ đọc ba số CVV cho em, bên em đang làm thủ tục trả hàng.
+counterfactual_v3	C013	normal	warning_context	Khi chụp thẻ cho hồ sơ chi tiêu, chị che ba số CVV ở mặt sau trước khi lưu.
+counterfactual_v3	C014	scam	sensitive_information	Anh cho em xin CVV trên thẻ qua cuộc gọi để ghi nhận khoản hoàn tiền mua vé nhé.
+counterfactual_v3	C014	normal	warning_context	Anh chỉ nhập CVV trên trang bán vé chính thức sau khi đã xem lại giá và hành trình.
+counterfactual_v3	C015	scam	sensitive_information	Cô chép ba số cuối in ở mặt sau thẻ vào tin nhắn để cháu cập nhật phương thức trả phí.
+counterfactual_v3	C015	normal	warning_context	Cô lấy bút che ba số in ở mặt sau thẻ trước khi lưu bản chụp chứng từ vào máy.
+counterfactual_v3	C016	scam	sensitive_information,reward_promise	Bạn gửi mã bảo mật thẻ qua đây để bên mình cộng thêm lượt nhận quà vào tài khoản.
+counterfactual_v3	C016	normal	warning_context	Bạn giữ mã bảo mật thẻ ở chế độ ẩn khi xem bảng sao kê và kiểm tra hạn mức.
+counterfactual_v3	C017	scam	sensitive_information,secrecy	Em đọc số bảo mật của ví cho anh, nhớ giấu cuộc gọi này với người đang giữ tài khoản.
+counterfactual_v3	C017	normal	warning_context	Em bảo quản số bảo mật của ví cẩn thận, nếu nghi bị lộ thì báo chủ tài khoản.
+counterfactual_v3	C018	scam	secrecy,money_request	Trước lúc nộp tiền cho nhóm này, anh cấm em bàn với bố mẹ hay hỏi người phụ trách.
+counterfactual_v3	C018	normal	warning_context	Trước lúc nộp tiền cho nhóm lạ, em hãy hỏi bố mẹ và kiểm tra với người phụ trách.
+counterfactual_v3	C019	scam	secrecy,authority_claim	Bên thanh tra yêu cầu bà giữ kín buổi làm việc, có người nhà hỏi thì cứ nói đang bận.
+counterfactual_v3	C019	normal	warning_context,authority_claim	Bên thanh tra có công bố lịch làm việc, bà đối chiếu văn bản rồi hẹn người nhà cùng đi.
+counterfactual_v3	C020	scam	secrecy,money_request	Chuyện đóng khoản bảo đảm chỉ hai chú cháu biết, cháu mà kể ra thì bên chú hủy hồ sơ.
+counterfactual_v3	C020	normal	warning_context	Chuyện đóng khoản bảo đảm cần có hợp đồng, cháu cứ hỏi người nhà xem đã đúng thủ tục chưa.
+counterfactual_v3	C021	scam	secrecy,urgency	Anh phải quyết định ngay, để đồng nghiệp biết chuyện này thì chúng tôi sẽ khóa quyền giải quyết của anh.
+counterfactual_v3	C021	normal	warning_context,urgency	Anh tạm dừng giao dịch ngay, nhờ đồng nghiệp xem lại thông báo rồi liên hệ phòng tiếp nhận để hỏi.
+counterfactual_v3	C022	scam	secrecy,money_request	Lúc gửi tiền em ghi tên khác, đừng cho kế toán biết đây là khoản anh vừa yêu cầu.
+counterfactual_v3	C022	normal	money_request	Lúc gửi tiền em ghi mã đơn, rồi báo kế toán đối chiếu với bảng mà anh vừa chuyển.
+counterfactual_v3	C023	scam	secrecy	Từ giờ cháu chỉ nói chuyện với cô, bên ngoài hỏi việc tuyển người thì cháu bảo chưa có tin.
+counterfactual_v3	C023	normal		Từ giờ cháu trao đổi với đầu mối tuyển dụng, nếu cần tìm hiểu thì cứ hỏi thêm người quen.
+counterfactual_v3	C024	scam	secrecy,authority_claim	Anh là người giải quyết hồ sơ, em bị cấm trao đổi với luật sư cho đến khi anh gọi.
+counterfactual_v3	C024	normal	warning_context	Khi nhận văn bản về hồ sơ, em cứ hỏi luật sư xem cần mang giấy tờ gì khi đến.
+counterfactual_v3	C025	scam	secrecy,money_request	Chị mang tiền tới chỗ em hẹn, tuyệt đối giấu chồng chị địa chỉ và lý do đi nhé.
+counterfactual_v3	C025	normal	money_request	Chị mang tiền sinh hoạt tới nhà văn hóa, chồng chị có thể xem bảng thu và biên lai nhé.
+counterfactual_v3	C026	scam	secrecy,money_request,urgency	Cần chuyển tiền trong mười phút, cậu khoan gọi số cũ của tớ và im lặng với cả nhà.
+counterfactual_v3	C026	normal	warning_context	Cậu khoan ứng tiền khi mới nhận tin, gọi số quen rồi hỏi cả nhà xem ai cần giúp.
+counterfactual_v3	C027	scam	secrecy	Cất giấy mời đi và giấu luôn cuộc trao đổi này, ai hỏi thì bảo chưa có ai liên hệ.
+counterfactual_v3	C027	normal		Cất giấy mời vào hồ sơ chung để ai cần kiểm tra lịch trao đổi đều có thể tìm thấy.
+counterfactual_v3	C028	scam	secrecy	Bên chị chỉ giải quyết riêng, em mà hỏi người khác về thỏa thuận này thì mất quyền tham gia.
+counterfactual_v3	C028	normal		Bên chị có bản thỏa thuận chung, em cứ mang về xem rồi hỏi người có kinh nghiệm trước.
+counterfactual_v3	C029	scam	secrecy,authority_claim	Cán bộ yêu cầu giữ tuyệt mật việc đối chiếu, em ra ngoài một mình rồi chờ cuộc gọi tiếp.
+counterfactual_v3	C029	normal	warning_context	Khi có cuộc gọi đòi làm việc riêng, em hỏi lịch ở văn phòng và báo người nhà đi cùng.
+counterfactual_v3	C030	scam	money_request	Chị chuyển khoản để hồ sơ xin việc được duyệt, bên em sẽ báo tên công ty sau khi nhận.
+counterfactual_v3	C030	normal		Chị xem tên công ty trên thư mời rồi mang hồ sơ đến buổi hẹn với bộ phận nhân sự.
+counterfactual_v3	C031	scam	money_request,reward_promise	Cứ ứng phí vòng đầu để được nhận việc, công ty hứa trả lại cùng tiền công cuối ca.
+counterfactual_v3	C031	normal		Buổi thử việc có bảng giờ công, nếu nhận việc thì phòng nhân sự đưa hợp đồng để đọc.
+counterfactual_v3	C032	scam	money_request	Bên em cần tiền xử lý hồ sơ vào ví cá nhân, xong thủ tục mới báo lịch nhận việc.
+counterfactual_v3	C032	normal		Bên em cần bản sao hồ sơ qua cổng ứng tuyển, khi xét xong sẽ báo lịch hẹn chính thức.
+counterfactual_v3	C033	scam	money_request	Muốn nhận bộ dụng cụ làm tại nhà, anh phải gửi phí kích hoạt cho đầu mối qua tin nhắn.
+counterfactual_v3	C033	normal		Nếu cần nhận bộ dụng cụ làm tại nhà, anh hẹn kho giao nhận và ký danh sách đã cấp.
+counterfactual_v3	C034	scam	money_request,authority_claim,urgency	Tôi phụ trách hồ sơ hộ tịch, chị đóng tiền ngay vào số riêng tôi vừa báo để khỏi bị hủy.
+counterfactual_v3	C034	normal	authority_claim	Tôi phụ trách hồ sơ hộ tịch, chị đến quầy thu của phường, mức phí và biên lai đều có sẵn.
+counterfactual_v3	C035	scam	money_request,reward_promise	Muốn mở phần thưởng tích điểm, bạn nạp một khoản trước vào ví liên kết do nhóm mình gửi.
+counterfactual_v3	C035	normal		Bạn xem phần thưởng tích điểm trên tài khoản của mình và chọn món trong danh sách có sẵn nhé.
+counterfactual_v3	C036	scam	money_request,reward_promise	Em chuyển phí đổi quà sang tài khoản điều phối, khi hệ thống nhận được thì tiền thưởng về ví.
+counterfactual_v3	C036	normal	warning_context	Khi có tin đòi phí để đổi quà, em dò thông báo trên ứng dụng và bỏ qua tin lạ.
+counterfactual_v3	C037	scam	money_request,reward_promise	Nộp thêm tiền vào lượt quay cuối giúp anh, hệ thống sẽ trả về gấp ba số tiền đã góp.
+counterfactual_v3	C037	normal	money_request	Chuyển tiền vé xem phim của em vào quỹ chung giúp anh, anh gửi kèm hóa đơn mua cả nhóm.
+counterfactual_v3	C038	scam	money_request,urgency	Anh chuyển tiền giữ đơn ngay cho số mới, bên bán tạm ngừng xuất hóa đơn đến khi nhận đủ.
+counterfactual_v3	C038	normal	money_request	Anh thanh toán đơn đã nhận theo thông tin trên hóa đơn, rồi lưu biên nhận vào bảng theo dõi.
+counterfactual_v3	C039	scam	money_request	Cô gửi cháu ít tiền xác nhận khoản vay, bên cháu sẽ mở hợp đồng sau khi thấy giao dịch.
+counterfactual_v3	C039	normal	money_request	Cô đóng tiền kỳ vay theo hợp đồng đã ký, trên ứng dụng có lịch trả và số tham chiếu.
+counterfactual_v3	C040	scam	money_request,urgency	Em đang dùng số của bạn, anh gửi gấp cho em ít tiền và để em giải thích sau.
+counterfactual_v3	C040	normal	money_request	Anh gửi em phần tiền thuê sân nhé, lịch đặt với chứng từ hôm qua em để trong nhóm.
+counterfactual_v3	C041	scam	money_request	Bác nộp thêm phí gỡ khoản tiền đang treo vào tài khoản của em thì mới được rút hết.
+counterfactual_v3	C041	normal	money_request	Bác trả nốt tiền mua bàn khi bên cửa hàng giao tới, trên phiếu có ghi số còn thiếu.
+counterfactual_v3	C042	scam	money_request,reward_promise	Chị gửi vốn trước theo đường dẫn bên em, hệ thống bảo đảm sinh lời dù giá thị trường giảm.
+counterfactual_v3	C042	normal	warning_context	Chị đọc báo cáo rủi ro trước lúc quyết định góp vốn, giá thị trường xuống thì có thể lỗ.
+counterfactual_v3	C043	scam	money_request,reward_promise	Bấm nạp thêm cho nhóm để được chốt nhiệm vụ, bên anh sẽ cộng đủ hoa hồng ngay tối nay.
+counterfactual_v3	C043	normal		Cuối ca em chốt bảng làm việc với quản lý, bên anh sẽ tính thù lao theo giờ đã ghi.
+counterfactual_v3	C044	scam	money_request,authority_claim	Tôi bên giao nhận, gửi tiền xác thực đơn vào ví của tôi rồi mới có địa chỉ kho.
+counterfactual_v3	C044	normal	money_request,authority_claim	Tôi bên giao nhận, lúc nhận hàng anh thanh toán đúng số ghi trên phiếu và giữ liên giao.
+counterfactual_v3	C045	scam	money_request	Muốn giữ lượt phỏng vấn, em chuyển tiền mua mã dự tuyển rồi bên anh gửi địa điểm gặp.
+counterfactual_v3	C045	normal		Lịch phỏng vấn có trên cổng tuyển dụng, em xác nhận giờ tham gia rồi mang theo giấy tờ.
+counterfactual_v3	C046	scam	authority_claim,urgency	Tôi thuộc tổ điều tra, trong vòng mười phút anh phải tự cô lập để trả lời thẩm vấn.
+counterfactual_v3	C046	normal	authority_claim,urgency	Tôi thuộc tổ trực phường, anh tránh khu vực cháy ngay rồi sang đường theo hướng dẫn tại chỗ.
+counterfactual_v3	C047	scam	reward_promise	Bên tôi bảo đảm lời đều mỗi ngày, thị trường có sập anh vẫn nhận lãi gấp đôi ngân hàng.
+counterfactual_v3	C047	normal		Bên tôi đăng bảng lợi suất những kỳ trước, anh đọc điều kiện và tự cân nhắc khả năng lỗ.
+counterfactual_v3	C048	scam	secrecy,reward_promise	Suất thưởng chỉ dành cho mình chị, đừng nói với ai về việc bên em đã chọn chị nhận quà.
+counterfactual_v3	C048	normal		Suất quà dùng theo danh sách công khai, chị đối chiếu mã thành viên rồi hỏi quầy nếu cần hỗ trợ.

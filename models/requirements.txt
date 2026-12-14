@@ -3,3 +3,7 @@ transformers==4.57.3
 safetensors==0.8.0
 Pillow==13.0.0
 opencv-python-headless==4.12.0.88
+scikit-learn==1.7.2
+pyarrow>=18
+requests>=2.32
+tqdm>=4.66
