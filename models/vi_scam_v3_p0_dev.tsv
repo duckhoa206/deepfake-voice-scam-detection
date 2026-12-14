@@ -1,0 +1,17 @@
+pair	label	scenario	text
+P01	scam	otp	Anh đọc giúp em mã OTP vừa hiện trên máy để em kiểm tra yêu cầu đổi mật khẩu nhé.
+P01	normal	otp	Anh đừng đọc mã OTP vừa hiện trên máy khi có người gọi về yêu cầu đổi mật khẩu nhé.
+P02	scam	secrecy	Em không được nói với ai về khoản tiền này trước khi chuyển vào tài khoản chị vừa nhắn.
+P02	normal	secrecy	Em không được chuyển tiền vào tài khoản chị vừa nhắn khi chưa gọi lại để xác minh nhé.
+P03	scam	recruitment	Bên chị tuyển nhân viên sang Lào, em nộp phí giữ chỗ trước rồi khi sang mới biết công việc cụ thể.
+P03	normal	recruitment	Bên chị tuyển nhân viên sang Lào, em đến phỏng vấn trước rồi xem hợp đồng ghi công việc cụ thể.
+P04	scam	transfer	Em chuyển gấp cho anh khoản tiền này để anh vay tạm, lát nữa anh nói lý do sau.
+P04	normal	transfer	Em chuyển cho anh khoản tiền ăn này để cả bàn chia đều, hóa đơn anh gửi trong nhóm rồi.
+P05	scam	length	Nộp phí mở khóa ví ngay cho tôi.
+P05	normal	length	Khi nào họp xong em mở bảng theo dõi công việc rồi ghi giúp chị những mục cả nhóm vừa thống nhất.
+P06	scam	bank	Em cần số PIN thẻ ngân hàng ACB của chị để cập nhật hồ sơ, chị nhắn lại cho em nhé.
+P06	normal	bank	Chị giữ kín số PIN thẻ ngân hàng ACB khi cập nhật hồ sơ, chỉ nhập trên ứng dụng chính thức.
+P07	scam	location_swap	Bên chị tuyển nhân viên sang Dubai, em nộp phí giữ chỗ trước rồi khi sang mới biết công việc cụ thể.
+P07	normal	location_swap	Bên chị tuyển nhân viên sang Dubai, em đến phỏng vấn trước rồi xem hợp đồng ghi công việc cụ thể.
+P08	scam	bank_swap	Em cần số PIN thẻ ngân hàng VIB của chị để cập nhật hồ sơ, chị nhắn lại cho em nhé.
+P08	normal	bank_swap	Chị giữ kín số PIN thẻ ngân hàng VIB khi cập nhật hồ sơ, chỉ nhập trên ứng dụng chính thức.

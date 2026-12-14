@@ -1,4 +1,4 @@
-import { alerts, defaults, local, meetRoom, production, recent } from "./policy.mjs";
+import { alerts, defaults, meetRoom, production, recent } from "./policy.mjs";
 
 let controls = Promise.resolve();
 let historyWrites = Promise.resolve();
@@ -20,6 +20,18 @@ async function ensureOffscreen() {
       justification: "Analyze the approved Meet tab and keep its audio audible.",
     });
   }
+}
+
+async function checkBackend() {
+  try {
+    const response = await fetch(production + "/api/health", {
+      signal: AbortSignal.timeout(20000),
+    });
+    if (response.ok && (await response.json()).status === "ok") return;
+  } catch {
+    // A missing listener, timeout or unexpected response all prevent capture.
+  }
+  throw new Error("Không kết nối được máy chủ phân tích. Hãy kiểm tra kết nối Internet rồi thử lại.");
 }
 
 async function closeSession(current) {
@@ -68,9 +80,11 @@ async function dispatch(message, sender) {
     const tabStatus = await chrome.tabs.sendMessage(tab.id, { action: "inspect" });
     if (!tabStatus?.inCall) throw new Error("Hãy tham gia cuộc gọi Meet trước khi bật bảo vệ.");
 
+    await checkBackend();
+
     const record = {
       id: crypto.randomUUID(), tabId: tab.id, room, video: settings.video,
-      imageReady: false, badge: "ON", localApi: settings.localApi,
+      imageReady: false, badge: "ON",
       channels: {
         audio: { phase: settings.audio ? "waiting" : "off", analyzed: 0, enhanceContext: settings.enhanceContext },
         image: { phase: settings.video ? "select" : "off", analyzed: 0 },
@@ -81,7 +95,7 @@ async function dispatch(message, sender) {
       await ensureOffscreen();
       const streamId = settings.audio ? await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }) : null;
       const ready = await offscreen({
-        action: "start", id: record.id, streamId, api: settings.localApi ? local : production,
+        action: "start", id: record.id, streamId,
         enhanceContext: settings.enhanceContext,
       });
       if (!ready?.ok) throw new Error("Không mở được âm thanh từ tab Meet.");
@@ -138,6 +152,7 @@ async function dispatch(message, sender) {
     channel.phase = phase;
     if (phase === "sending") {
       channel.sent = (channel.sent ?? 0) + 1;
+      if (message.kind === "audio") channel.pendingSegment = message.segment;
     } else {
       channel.httpStatus = message.httpStatus;
       if (message.receivedAt) {
@@ -145,6 +160,7 @@ async function dispatch(message, sender) {
         channel.lastResponse = message.receivedAt;
       }
       if (message.kind === "audio") {
+        delete channel.pendingSegment;
         if (phase !== "busy") {
           channel.context = message.context;
           channel.voice = message.voice;
@@ -155,7 +171,7 @@ async function dispatch(message, sender) {
           channel.segments = [{
             segment, sampledAt, processingMs: receivedAt && sentAt ? receivedAt - sentAt : null,
             phase, voiceScore, contextScore, startMs, endMs, utterance,
-            context: message.context, scamIntent: message.scamIntent,
+            voice: message.voice, context: message.context, scamIntent: message.scamIntent,
           }, ...(channel.segments ?? [])].slice(0, 10);
         }
       }
@@ -164,7 +180,7 @@ async function dispatch(message, sender) {
       channel.analyzed += 1;
       channel.lastAnalyzed = Date.now();
     }
-    const badge = Object.values(current.channels).some(item => ["error", "timeout", "model_unavailable", "busy", "ended"].includes(item.phase)) ? "!" : "ON";
+    const badge = Object.values(current.channels).some(item => ["error", "network_error", "timeout", "model_unavailable", "busy", "ended"].includes(item.phase)) ? "!" : "ON";
     const badgeChanged = current.badge !== badge;
     current.badge = badge;
     await chrome.storage.session.set({ session: current });
@@ -222,9 +238,9 @@ function managePanel(message) {
   return queueHistory(async () => {
     switch (message.action) {
       case "settings": {
-        const { audio, video, localApi, enhanceContext = defaults.enhanceContext } = message.settings ?? {};
-        if (![audio, video, localApi, enhanceContext].every(value => typeof value === "boolean")) throw new Error("Cài đặt không hợp lệ.");
-        await chrome.storage.local.set({ settings: { audio, video, localApi, enhanceContext } });
+        const { audio, video, enhanceContext = defaults.enhanceContext } = message.settings ?? {};
+        if (![audio, video, enhanceContext].every(value => typeof value === "boolean")) throw new Error("Cài đặt không hợp lệ.");
+        await chrome.storage.local.set({ settings: { audio, video, enhanceContext } });
         return {};
       }
       case "clear":

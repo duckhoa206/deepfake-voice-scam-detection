@@ -1,4 +1,4 @@
-import { alerts, defaults, meetRoom, recent } from "./policy.mjs";
+import { alerts, defaults, meetRoom, recent, voiceAlertThreshold } from "./policy.mjs";
 
 const get = id => document.getElementById(id);
 const phases = {
@@ -12,6 +12,7 @@ const phases = {
   model_unavailable: "Mô hình chưa sẵn sàng.",
   busy: "Máy chủ đang bận.",
   timeout: "Máy chủ phản hồi quá chậm.",
+  network_error: "Mất kết nối với máy chủ phân tích.",
   error: "Không phân tích được mẫu.",
 };
 const date = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" });
@@ -37,11 +38,40 @@ function elapsed(ms) {
   return [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, "0")).join(":");
 }
 
-function segmentResult(entry) {
-  if (entry.context === "model_unavailable") return "Mô hình lời nói chưa sẵn sàng.";
-  if (entry.context === "insufficient_quality") return "Chưa đủ tiếng nói.";
-  if (entry.context === "ok") return entry.scamIntent ? "Có dấu hiệu lừa đảo." : "Chưa thấy dấu hiệu từ lời nói.";
-  return entry.phase === "analyzed" ? "Chưa có kết quả lời nói." : phases[entry.phase] ?? "";
+function segmentOutcome(entry) {
+  if (entry.phase !== "analyzed") return { text: phases[entry.phase] ?? "", warning: false };
+
+  // Older sessions stored the score without the voice branch status.
+  const voiceReady = (entry.voice ?? (Number.isFinite(entry.voiceScore) ? "ok" : undefined)) === "ok";
+  const contextReady = entry.context === "ok";
+  const syntheticVoice = voiceReady && entry.voiceScore >= voiceAlertThreshold;
+  const scamIntent = contextReady && entry.scamIntent;
+  const warning = Boolean(syntheticVoice || scamIntent);
+  const parts = [];
+  if (syntheticVoice) parts.push("Có dấu hiệu giọng tổng hợp.");
+  if (scamIntent) parts.push("Có dấu hiệu lừa đảo trong lời nói.");
+  if (voiceReady && contextReady && !warning) {
+    parts.push("Đã phân tích giọng nói. Đoạn này chưa có cảnh báo.");
+  } else if (voiceReady !== contextReady) {
+    if (!warning) {
+      parts.push(voiceReady ? "Đã kiểm tra giọng tổng hợp." : "Đã phân tích nội dung lời nói.");
+    }
+    const branch = voiceReady ? "nội dung lời nói" : "giọng tổng hợp";
+    const status = voiceReady ? entry.context : entry.voice;
+    if (status === "model_unavailable") parts.push(`Mô hình phân tích ${branch} chưa sẵn sàng.`);
+    else if (status === "insufficient_quality") parts.push(`Mẫu chưa đủ chất lượng để phân tích ${branch}.`);
+    else parts.push(`Chưa có kết quả phân tích ${branch}.`);
+  }
+  if (!parts.length) {
+    if (entry.voice === "model_unavailable" || entry.context === "model_unavailable") {
+      parts.push(phases.model_unavailable);
+    } else if (entry.voice === "insufficient_quality" || entry.context === "insufficient_quality") {
+      parts.push(phases.insufficient_quality);
+    } else {
+      parts.push("Chưa có kết quả phân tích giọng nói.");
+    }
+  }
+  return { text: parts.join(" "), warning };
 }
 
 function renderSegments(sessionId, segments) {
@@ -61,10 +91,11 @@ function renderSegments(sessionId, segments) {
       ? `${elapsed(entry.startMs)}–${elapsed(entry.endMs)}`
       : Number.isFinite(entry.sampledAt) ? clock.format(entry.sampledAt) : "";
     const result = row.querySelector(".result");
-    result.textContent = segmentResult(entry);
-    result.classList.toggle("warning", Boolean(entry.scamIntent));
+    const outcome = segmentOutcome(entry);
+    result.textContent = outcome.text;
+    result.classList.toggle("warning", outcome.warning);
     const format = score => Number.isFinite(score) ? score.toFixed(2) : "chưa có";
-    const scores = [`Giọng giả ${format(entry.voiceScore)}`, `Lời nói ${format(entry.contextScore)}`];
+    const scores = [`Điểm nghi vấn giọng tổng hợp ${format(entry.voiceScore)}`, `Điểm nghi vấn nội dung lừa đảo ${format(entry.contextScore)}`];
     if (Number.isFinite(entry.processingMs)) scores.push(`Phản hồi ${entry.processingMs} ms`);
     if (entry.utterance) scores.push(`Lượt nói ${entry.utterance.turn}, phần ${entry.utterance.part}`);
     row.querySelector(".scores").textContent = scores.join(" · ");
@@ -72,8 +103,11 @@ function renderSegments(sessionId, segments) {
   }
   for (const row of existing.values()) row.remove();
   get("segments-empty").hidden = visible.length > 0;
-  setText("audio-result", visible.length ? segmentResult(visible[0]) : "");
-  get("audio-result").classList.toggle("warning", Boolean(visible[0]?.scamIntent));
+  const latest = visible[0];
+  const outcome = latest ? segmentOutcome(latest) : { text: "", warning: false };
+  const duplicated = outcome.text === get("audio-status").textContent && !get("audio-status").hidden;
+  setText("audio-result", outcome.text && !duplicated ? `Đoạn ${latest.segment} · ${outcome.text}` : "");
+  get("audio-result").classList.toggle("warning", outcome.warning);
 }
 
 function renderCall() {
@@ -103,7 +137,9 @@ function renderCall() {
       ? ` · ${Math.floor(audio.durationMs / 1000)} giây` : "";
     setText("audio-capture", capture ? capture + duration : "");
     get("audio-capture").hidden = !capture;
-    setText("audio-status", phases[audio.phase] ?? "");
+    setText("audio-status", audio.phase === "sending" && audio.pendingSegment
+      ? `Đang phân tích đoạn ${audio.pendingSegment}…`
+      : phases[audio.phase] ?? "");
     get("audio-status").hidden = audio.phase === "analyzed" || (audio.phase === "waiting" && Boolean(capture));
     const counters = `Thu ${audio.captured ?? 0} · Gửi ${audio.sent ?? 0} · Phản hồi ${audio.received ?? 0} · Bỏ qua ${audio.dropped ?? 0}`;
     const filter = audio.enhanceContext && audio.contextAudio
@@ -113,15 +149,11 @@ function renderCall() {
   }
   renderSegments(current?.id, audio?.segments ?? []);
   get("settings-note").hidden = !current;
-  if (current) {
-    const server = current.localApi ? "Local" : "Vercel";
-    setText("settings-note", `Đang dùng ${server}. Thay đổi áp dụng từ phiên sau.`);
-  }
   renderControls();
 }
 
 function renderControls() {
-  for (const id of ["start", "stop", "pick", "test", "clear", "sources", "backend"]) get(id).disabled = busy;
+  for (const id of ["start", "stop", "pick", "test", "clear", "sources"]) get(id).disabled = busy;
   get("enhance").disabled = busy || !settings.audio;
 }
 
@@ -130,7 +162,6 @@ function renderSettings(saved) {
   get("use-audio").checked = settings.audio;
   get("use-video").checked = settings.video;
   get("enhance").checked = settings.enhanceContext;
-  get("backend").value = settings.localApi ? "local" : "production";
   renderControls();
 }
 
@@ -192,11 +223,10 @@ get("test").onclick = () => perform("test", {}, "Đã thêm thông báo thử v�
 get("clear").onclick = () => {
   if (window.confirm("Xóa toàn bộ lịch sử cảnh báo trên trình duyệt này?")) void perform("clear", {});
 };
-for (const [id, key] of Object.entries({ "use-audio": "audio", "use-video": "video", enhance: "enhanceContext", backend: "localApi" })) {
-  get(id).onchange = ({ target }) => {
-    const value = id === "backend" ? target.value === "local" : target.checked;
-    return perform("settings", { settings: { ...settings, [key]: value } });
-  };
+for (const [id, key] of Object.entries({ "use-audio": "audio", "use-video": "video", enhance: "enhanceContext" })) {
+  get(id).onchange = ({ target }) => perform("settings", {
+    settings: { ...settings, [key]: target.checked },
+  });
 }
 
 const [initial, stored] = await Promise.all([

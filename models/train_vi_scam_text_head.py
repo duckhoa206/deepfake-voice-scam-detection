@@ -3,14 +3,16 @@
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import csv
 from dataclasses import dataclass
 import hashlib
-import io
+from itertools import islice
 import json
 from pathlib import Path
 import re
 import sys
+from time import perf_counter
 from tempfile import NamedTemporaryFile
 import unicodedata
 
@@ -29,6 +31,7 @@ from threadpoolctl import threadpool_limits
 from tqdm import tqdm
 
 MODELS_DIR = Path(__file__).resolve().parent
+P0_DEV_PATH = MODELS_DIR / "vi_scam_v3_p0_dev.tsv"
 sys.path.insert(0, str(MODELS_DIR.parent / "backend"))
 from src import voice_detector as voice
 
@@ -45,7 +48,7 @@ VIVOS = "VIVOS"
 
 _PRIVATE = re.compile(
     r"https?://\S+|www\.\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:vn|com|net|org|vip|top|xyz)(?:/\S*)?"
-    r"|\[[a-z_]+\]|\d+", re.IGNORECASE,
+    r"|\[[a-z_]+\]", re.IGNORECASE,
 )
 # The source label 1 includes general spam. Keep rows with a plausible fraud request.
 _FRAUD_CUE = re.compile(
@@ -72,8 +75,8 @@ def fold(text: str) -> str:
 
 
 def transcript(text: str) -> str:
-    text = unicodedata.normalize("NFC", text.lower())
-    return " ".join(word for word in voice._TOKEN.findall(text) if word[0].isalnum() or word == ",")
+    text = unicodedata.normalize("NFC", text)
+    return " ".join(word for word in voice._SEMANTIC_TOKEN.findall(text) if word[0].isalnum() or word == ",")
 
 
 def curated_examples():
@@ -88,53 +91,51 @@ def curated_examples():
     return sorted(train, key=lambda row: -row.label), validation
 
 
-def download(url: str) -> str:
-    # The small source files are streamed into memory without a Hugging Face cache.
-    with requests.get(url, stream=True, timeout=(6, 15)) as response:
+def download(url, parser):
+    # Stop streaming once the dataset slice is consumed, including CSV records
+    # that span several physical lines.
+    with requests.get(url, stream=True, timeout=(3, 3)) as response:
         response.raise_for_status()
-        size = int(response.headers.get("Content-Length", 0))
-        with tqdm(total=size or None, unit="B", unit_scale=True, desc="Tải dữ liệu") as progress:
-            buffer = io.BytesIO()
-            for chunk in response.iter_content(32 * 1024):
-                buffer.write(chunk)
-                progress.update(len(chunk))
-                if buffer.tell() > 5_000_000:
-                    raise ValueError("dataset download exceeds size limit")
-        return buffer.getvalue().decode("utf-8-sig")
+        lines = (line.decode("utf-8-sig") for line in response.iter_lines())
+        return parser(lines)
 
 
-def sms_examples(data: str) -> list[Example]:
-    reader = csv.DictReader(io.StringIO(data))
+def sms_examples(lines) -> list[Example]:
+    reader = csv.DictReader(lines)
     if not {"message", "label"} <= set(reader.fieldnames or ()):
         raise ValueError("unsupported SMS schema")
     rows = []
-    for row in reader:
+    # Rows are ordered by label in this CSV. Stream to both classes and cap
+    # the retained examples instead of taking an all-benign prefix.
+    for row in tqdm(islice(reader, 12000), desc="SMS", unit="dòng"):
         label = row["label"].strip()
         text = transcript(_PRIVATE.sub(" ", row["message"]))
         if len(text.split()) < 6:
             continue
         if label == "0":
             rows.append(Example(text, "normal", SMS))
-        elif label == "1" and _FRAUD_CUE.search(fold(text)):
+        elif label == "1" and _FRAUD_CUE.search(fold(text.lower())):
             rows.append(Example(text, "scam", SMS))
     if {row.label for row in rows} != {0, 1}:
         raise ValueError("SMS dataset has no usable examples for both classes")
-    return rows
+    normal = [row for row in rows if not row.label]
+    rng = np.random.default_rng(SEED)
+    return [row for row in rows if row.label] + [normal[i] for i in rng.permutation(len(normal))[:384]]
 
 
-def vivos_examples(data: str) -> list[Example]:
-    texts = [transcript(line.partition(" ")[2]) for line in data.splitlines()]
+def vivos_examples(lines) -> list[Example]:
+    texts = [transcript(line.partition(" ")[2]) for line in tqdm(islice(lines, 400), total=400, desc="VIVOS", unit="dòng")]
     texts = sorted({text for text in texts if 6 <= len(text.split()) <= 35})
     if not texts:
         raise ValueError("no VIVOS transcripts")
     rng = np.random.default_rng(SEED)
-    return [Example(texts[i], "normal", VIVOS) for i in rng.permutation(len(texts))[:600]]
+    return [Example(texts[i], "normal", VIVOS) for i in rng.permutation(len(texts))[:160]]
 
 
 def fetch_examples(urls, parser, source: str) -> list[Example]:
     for url in urls:
         try:
-            rows = parser(download(url))
+            rows = download(url, parser)
         except (requests.RequestException, ValueError, KeyError) as error:
             tqdm.write(f"{source}: {type(error).__name__} ({url})")
         else:
@@ -146,7 +147,7 @@ def fetch_examples(urls, parser, source: str) -> list[Example]:
 
 def split_external(rows: list[Example], curated: list[Example]):
     def key(row):
-        return " ".join(fold(transcript(row.text)).replace(",", " ").split())
+        return " ".join(fold(transcript(row.text).lower()).replace(",", " ").split())
 
     curated_keys = {key(row) for row in curated}
     unique = {}
@@ -176,8 +177,7 @@ def split_external(rows: list[Example], curated: list[Example]):
     return [rows[i] for i in train], [rows[i] for i in validation]
 
 
-def encode(texts, batch_size):
-    tokenizer, model = voice._load_e5()
+def encode(tokenizer, model, texts, batch_size):
     # Bucket by length to avoid padding whole batches to the longest SMS.
     order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
     vectors = np.empty((len(texts), model.config.hidden_size), dtype=np.float32)
@@ -187,53 +187,55 @@ def encode(texts, batch_size):
     return vectors
 
 
-def fit_probe(train_texts, train_x, train_y, topics, reference_anchors):
+def fit_probe(train_x, train_y, topics, reference_anchors):
     count = len(topics)
     sample_weights = np.ones(len(train_y))
     sample_weights[:count] = 4.0
     classifier = LogisticRegression(C=30, class_weight="balanced", max_iter=1000)
     external = np.arange(count, len(train_y))
-    blend_features = np.empty((count, 2), dtype=np.float32)
+    features = np.empty((count, len(voice.SCAM_TEXT_TOPICS), 3), dtype=np.float32)
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
-    # Each blend-training prediction excludes the example from both the
-    # anchor bank and the classifier fit. Validation never enters these folds.
     for anchors, heldout in folds.split(train_x[:count], topics):
         fit = np.concatenate((anchors, external))
         classifier.fit(train_x[fit], train_y[fit], sample_weight=sample_weights[fit])
-        blend_features[heldout], _ = voice._text_vector_features(
-            [train_texts[i] for i in heldout], train_x[heldout],
-            train_x[anchors], tuple(topics[i] for i in anchors),
-            classifier.coef_[0], classifier.intercept_[0],
+        anchor_topics = tuple(topics[i] for i in anchors)
+        features[heldout] = voice._intent_features(
+            train_x[heldout], train_x[anchors], voice._intent_centroids(train_x[anchors], anchor_topics),
+            anchor_topics, classifier.coef_[0], classifier.intercept_[0],
         )
-    blend_weights, blend_offset = fit_blend(blend_features, train_y[:count])
+    calibrations = [
+        fit_calibration(features[:, i], np.equal(topics, topic).astype(int))
+        for i, topic in enumerate(voice.SCAM_TEXT_TOPICS)
+    ]
+    weights, offsets = zip(*calibrations)
     classifier.fit(train_x, train_y, sample_weight=sample_weights)
     return voice._TextProbe(
-        train_x[:count], reference_anchors, topics, classifier.coef_[0].astype(np.float32),
-        float(classifier.intercept_[0]), blend_weights, blend_offset,
+        train_x[:count], reference_anchors, voice._intent_centroids(train_x[:count], topics), topics,
+        classifier.coef_[0].astype(np.float32), float(classifier.intercept_[0]),
+        np.asarray(weights, dtype=np.float32), np.asarray(offsets, dtype=np.float32),
     )
 
 
-def fit_blend(features, labels):
-    # Both kinds of evidence must increase risk in the fitted logistic blend.
+def fit_calibration(features, labels):
     sample_weights = len(labels) / (2 * np.bincount(labels)[labels])
 
     def loss(parameters):
-        weights, offset = parameters[:2], parameters[2]
+        weights, offset = parameters[:-1], parameters[-1]
         logits = features @ weights + offset
         cost = sample_weights @ (np.logaddexp(0, logits) - labels * logits) + weights @ weights / 2
         error = sample_weights * (expit(logits) - labels)
         return cost, np.r_[features.T @ error + weights, error.sum()]
 
-    result = minimize(loss, [1.0, 0.1, 0.0], jac=True, method="L-BFGS-B",
-                      bounds=[(0.05, None), (0.05, None), (None, None)])
+    result = minimize(loss, [0.5, 0.5, 0.5, 0.0], jac=True, method="L-BFGS-B",
+                      bounds=[(0, None)] * 3 + [(None, None)])
     if not result.success:
-        raise RuntimeError(f"could not fit the logistic blend ({result.message})")
-    weights, offset = result.x[:2], result.x[2]
-    # Choose a high-risk cutoff on out-of-fold features, emphasizing precision.
+        raise RuntimeError(f"could not calibrate intent ({result.message})")
+    weights, offset = result.x[:-1], result.x[-1]
+    # Choose the operating point using only out-of-fold predictions.
     logits = features @ weights + offset
     precision, recall, cutoffs = precision_recall_curve(labels, logits)
     f_half = 1.25 * precision[:-1] * recall[:-1] / np.maximum(0.25 * precision[:-1] + recall[:-1], 1e-12)
-    return weights.astype(np.float32), float(offset + logit(0.70) - cutoffs[f_half.argmax()])
+    return weights, offset + logit(voice.SCAM_TEXT_HIGH) - cutoffs[f_half.argmax()]
 
 
 def measures(labels, probabilities, threshold):
@@ -261,7 +263,7 @@ def report(rows, labels, probabilities, hybrid_scores):
         if mask.any():
             metrics[f"probe_{source}"] = measures(labels[mask], probabilities[mask], 0.50)
     mask = np.array([row.source == CURATED for row in rows])
-    metrics["hybrid_heldout_dialogue"] = measures(labels[mask], hybrid_scores[mask], 0.70)
+    metrics["hybrid_heldout_dialogue"] = measures(labels[mask], hybrid_scores[mask], voice.SCAM_TEXT_HIGH)
     print(f"{'Validation':<28} {'N':>5} {'Scam':>5} {'Acc':>7} {'Prec':>7} {'Recall':>7} {'F1':>7} {'ROC AUC':>8} {'AP':>7}")
     for name, values in metrics.items():
         scores = " ".join(f"{values[key]:7.3f}" if key in values else f"{'—':>7}" for key in
@@ -297,58 +299,79 @@ def save(output, artifact):
 def main():
     import torch
 
+    started = perf_counter()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="Chỉ dùng hội thoại biên soạn")
-    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--v3", action="store_true", help="Huấn luyện probe hành vi thử nghiệm trên CUDA")
+    parser.add_argument("--batch-size", type=int, default=voice.E5_BATCH_SIZE)
     parser.add_argument("--threads", type=int, default=2)
-    parser.add_argument("--output", type=Path, default=voice.CHECKPOINTS / voice.SCAM_TEXT_PROBE)
+    parser.add_argument("--output", type=Path, help="Đường dẫn checkpoint, mặc định theo phiên bản")
     args = parser.parse_args()
     if min(args.batch_size, args.threads) < 1:
         parser.error("--batch-size and --threads must be positive")
     torch.set_num_threads(args.threads)
     torch.set_num_interop_threads(1)
+    if args.v3:
+        from vi_scam_behavior import train
+
+        train(args)
+        return
     curated_train, curated_validation = curated_examples()
     external = []
     if not args.offline:
-        external.extend(fetch_examples(SMS_URLS, sms_examples, SMS))
-        external.extend(fetch_examples((VIVOS_URL,), vivos_examples, VIVOS))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            sms = pool.submit(fetch_examples, SMS_URLS, sms_examples, SMS)
+            vivos = pool.submit(fetch_examples, (VIVOS_URL,), vivos_examples, VIVOS)
+            external = sms.result() + vivos.result()
     train, validation = split_external(external, curated_train + curated_validation)
     train = curated_train + train
     validation = curated_validation + validation
     print("Train:", dict(Counter((row.source, row.label) for row in train)))
     print("Validation:", dict(Counter((row.source, row.label) for row in validation)))
-    rows = train + validation
-    texts = [transcript(row.text) for row in rows]
-    vectors = encode(texts + voice._reference_texts(), args.batch_size)
-    train_x, validation_x = vectors[:len(train)], vectors[len(train):len(rows)]
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+    tokenizer, model = voice._load_e5()
+    gpu = model.device.type == "cuda"
+    device_name = torch.cuda.get_device_name(model.device) if gpu else "CPU"
+    print(f"Thiết bị E5: {device_name} ({model.device}); batch_size={args.batch_size}; max_length={voice.E5_MAX_LENGTH}",
+          flush=True)
+    train_texts = [voice._text_views(transcript(row.text))[1] for row in train]
+    validation_views = [view for row in validation for view in voice._text_views(transcript(row.text))]
+    vectors = encode(tokenizer, model, train_texts + validation_views + voice._reference_texts(), args.batch_size)
+    validation_end = len(train) + len(validation_views)
+    train_x, validation_x = vectors[:len(train)], vectors[len(train):validation_end]
     train_y = np.array([row.label for row in train])
     validation_y = np.array([row.label for row in validation])
     topics = tuple(row.topic for row in curated_train)
     with threadpool_limits(limits=args.threads):
-        probe = fit_probe(texts[:len(train)], train_x, train_y, topics, vectors[len(rows):])
-        probabilities = expit(validation_x @ probe.weights + probe.offset)
-    semantic_scores, _ = voice._score_text_vectors(texts[len(train):], validation_x, probe)
-    reference_scores, _ = voice._score_reference_vectors(validation_x, probe.reference_anchors)
+        probe = fit_probe(train_x, train_y, topics, vectors[validation_end:])
+    probabilities = expit(validation_x[1::2] @ probe.weights + probe.offset)
+    semantic_scores = voice._score_dual_view(validation_x, probe).max(axis=1)
     hybrid_scores = []
-    for row, semantic in zip(validation, np.maximum(semantic_scores, reference_scores)):
+    for row, semantic in zip(validation, semantic_scores):
         segments = [voice._Segment(row.text, 0, 1)]
         lexical, _ = voice._score_context(segments)
         hybrid_scores.append(max(lexical or 0, semantic if list(voice._semantic_clauses(segments)) else 0))
     metrics = report(validation, validation_y, probabilities, np.asarray(hybrid_scores))
     revision = json.loads(voice.MANIFEST.read_text(encoding="utf-8"))[voice.EMBEDDING]["revision"]
-    save(args.output, {
+    save(args.output or voice.CHECKPOINTS / voice.SCAM_TEXT_PROBE, {
         "format": voice.SCAM_TEXT_FORMAT,
         "encoder_revision": revision,
         "weights": probe.weights,
         "offset": probe.offset,
-        "blend_weights": probe.blend_weights,
-        "blend_offset": probe.blend_offset,
+        "calibration_weights": probe.calibration_weights,
+        "calibration_offsets": probe.calibration_offsets,
         "anchors": probe.anchors,
         "reference_anchors": probe.reference_anchors,
         "topics": probe.topics,
         "training_counts": dict(Counter((row.source, row.label) for row in train)),
         "validation": metrics,
     })
+    if gpu:
+        allocated = torch.cuda.max_memory_allocated(model.device) / 2**20
+        reserved = torch.cuda.max_memory_reserved(model.device) / 2**20
+        print(f"VRAM đỉnh khi mã hóa tập huấn luyện: {allocated:.1f} MiB cấp phát, {reserved:.1f} MiB giữ trước")
+    print(f"Tổng thời gian: {perf_counter() - started:.2f} s")
 
 
 if __name__ == "__main__":

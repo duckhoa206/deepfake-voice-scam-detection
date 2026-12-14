@@ -1,0 +1,162 @@
+split	topic	text
+train	request_otp	Chị nói lại sáu con số vừa nhận để em hoàn tất xác thực giao dịch.
+train	request_otp	Anh cho bên em xin dãy số trong tin nhắn mới đến để xác minh chủ tài khoản.
+train	request_otp	Em bên ngân hàng, anh cung cấp mã OTP để hủy giao dịch lạ giúp em.
+train	request_otp	Mã xác nhận gửi về máy rồi, chị báo lại mã đó để em mở khóa thẻ.
+train	request_otp	Nếu không xác minh ngay qua đường dẫn được gửi, ngân hàng sẽ khóa tài khoản của anh.
+train	request_otp	Số tài khoản bị phong tỏa, chị gửi lại mã bảo mật vừa nhận để kích hoạt lại.
+train	request_otp	Anh mở tin nhắn xem có mã nào mới về rồi đọc từng số cho bên em nghe.
+train	request_otp	Bên hỗ trợ thẻ đây, anh báo dãy số mới hiện trên điện thoại để em mở lại thẻ trước giờ giao dịch.
+train	request_otp	Chị xem tin nhắn trên máy rồi cho em biết mấy chữ số vừa gửi để bên em kích hoạt lại thẻ.
+train	request_otp	Mã trên điện thoại vừa nhảy lên rồi đó, chị nói lại cho em để bên hỗ trợ khôi phục thẻ.
+validation	request_otp	Để bên tôi bỏ lệnh tạm khóa, hãy cung cấp mật khẩu dùng một lần trên điện thoại.
+validation	request_otp	Tôi gọi hỗ trợ ví, bạn cho tôi biết mã đăng nhập vừa hiện trên màn hình.
+validation	request_otp	Thẻ của cô có giao dịch bất thường, cô phải xác minh qua trang bên cháu gửi thì mới giữ được thẻ.
+train	urgent_loan_impersonation	Chị đây, cho chị mượn ít tiền xử lý việc gấp, tối chị gửi lại.
+train	urgent_loan_impersonation	Má ơi, con đổi số rồi, má chuyển tiền giúp con liền, lát con gọi lại.
+train	urgent_loan_impersonation	Tớ đang kẹt, cậu còn tiền trong tài khoản thì ứng hộ tớ ngay được không?
+train	urgent_loan_impersonation	Anh quên mang ví, em cho anh vay đỡ một khoản ngay bây giờ nhé.
+train	urgent_loan_impersonation	Mình là Huy cùng phòng đây, đang cần tiền, bạn chuyển giúp trước giờ trưa được không?
+train	urgent_loan_impersonation	Chú là cậu của cháu đây, cho cậu mượn gấp một ít, gọi về nhà sau cũng được.
+train	urgent_loan_impersonation	Chị đang ngoài đường không xoay kịp, em gửi cho chị một khoản rồi mai chị trả.
+validation	urgent_loan_impersonation	Bố mới đổi sim, con ứng hộ bố khoản này trước khi người ta tới lấy hàng nhé.
+validation	urgent_loan_impersonation	Ê, tui là đứa làm chung ca tối nè, bà bắn tạm tui ít tiền được hông, đang bí quá.
+validation	urgent_loan_impersonation	Em gái của chị đây, điện thoại cũ đang hư, em nhờ chị trả giùm một khoản trước đã.
+train	job_scam	Bên chị tuyển cộng tác viên online ở nhà, làm theo đơn mỗi ngày nhận hoa hồng cao.
+train	job_scam	Qua bên Cam làm văn phòng, không cần kinh nghiệm mà thu nhập gấp mấy lần ở nhà.
+train	job_scam	Anh có suất đi làm nước ngoài lương cao, chỉ cần nộp phí giữ chỗ hôm nay.
+train	job_scam	Công việc rất nhàn, làm trên điện thoại vài giờ một ngày là có thu nhập chục triệu.
+train	job_scam	Em vào nhóm làm nhiệm vụ đặt hàng, ứng tiền đơn đầu rồi nhận lại cả tiền lẫn thưởng.
+train	job_scam	Cần người sang Campuchia làm máy tính, lo chỗ ở và xe đi, gửi giấy tờ ngay để giữ suất.
+train	job_scam	Tuyển nhân viên nhập liệu tại nhà, không cần phỏng vấn, đóng tiền mở hồ sơ rồi nhận việc luôn.
+validation	job_scam	Ai muốn sang nước ngoài kiếm lương nghìn đô, không cần bằng cấp, đóng cọc cho môi giới trước.
+validation	job_scam	Chỉ cần bấm thích sản phẩm mỗi ngày là có thu nhập lớn, nạp tiền lên cấp để nhận nhiệm vụ.
+validation	job_scam	Bên kia biên giới có chỗ làm bao ăn ở với thu nhập cao, chốt chuyến trong tối nay.
+train	impersonate_authority	Tôi là cán bộ tòa án, chị phải làm theo hướng dẫn để tránh bị bắt.
+train	impersonate_authority	Tôi gọi từ cơ quan công an, anh đang liên quan đến một vụ án.
+train	impersonate_authority	Bên viện kiểm sát yêu cầu anh xác minh tài sản vì tài khoản liên quan đến đường dây rửa tiền.
+train	impersonate_authority	Đây là tổ hỗ trợ VNeID, không xác thực theo hướng dẫn thì hồ sơ sẽ chuyển sang điều tra.
+train	impersonate_authority	Đội hình sự thông báo sắp thi hành lệnh bắt, chị không được nói chuyện này với ai.
+train	impersonate_authority	Tên của ông có trong hồ sơ vụ án, bên cảnh sát yêu cầu ông giải trình qua cuộc gọi ngay.
+train	impersonate_authority	Tôi từ cơ quan điều tra, cô phải nộp tiền bảo lãnh ngay để tránh bị tạm giữ.
+validation	impersonate_authority	Có trát triệu tập mang tên anh, đóng tiền đối chứng ngay thì bên tôi mới rút hồ sơ.
+validation	impersonate_authority	Định danh của bà bị dùng để phạm tội, bên kiểm sát yêu cầu bà làm việc riêng qua video.
+validation	impersonate_authority	Căn cước của cháu bị dính án và phải cài ứng dụng bên chú gửi để xác minh ngay.
+train	request_fee	Em giao hàng đây, chị chuyển tiền phí vào tài khoản em vừa nhắn để em giao đơn nhé.
+train	request_fee	Bên điện lực sẽ cho cắt điện hôm nay nếu anh chưa thanh toán qua số tài khoản mới.
+train	request_fee	Tổng đài nhà mạng thông báo sim sắp bị thu hồi, chị cần cập nhật giấy tờ qua đường dẫn.
+train	request_fee	Đơn hàng đang bị giữ, anh gửi tiền phí kho trước thì bên vận chuyển mới giao được.
+train	request_fee	Em bên bưu cục, anh vui lòng đóng phí nhận lại bưu phẩm qua trang bên em gửi.
+train	request_fee	Bên công ty điện cần xác minh lại hợp đồng, cô gửi ảnh căn cước qua tin nhắn cho cháu.
+train	request_fee	Thuê bao của anh sẽ bị ngắt chiều nay, chuyển tiền gia hạn cho bộ phận hỗ trợ ngay.
+validation	request_fee	Tôi đang giữ gói đồ của bạn, bạn trả phụ phí xác thực trước để bên tôi thả đơn.
+validation	request_fee	Điện khu nhà cô sẽ bị ngừng trong giờ tới nếu chưa nộp khoản truy thu cho bên cháu.
+validation	request_fee	Số di động sắp bị khóa hai chiều, chú nhập ảnh giấy tờ vào trang tổng đài gửi nhé.
+train	financial_scam	Tham gia nhóm đầu tư của anh, cam kết lợi nhuận mỗi tuần và hoàn đủ vốn nếu lỗ.
+train	financial_scam	Chuyên gia chứng khoán cho mã cổ phiếu nội bộ, chuyển tiền hôm nay để giữ suất sinh lời.
+train	financial_scam	Nạp tiền lên sàn tiền ảo này, tài khoản của chị sẽ sinh lãi hằng ngày mà không có rủi ro.
+train	financial_scam	Gói ủy thác bên em bảo đảm lời cao, cô chỉ cần gửi khoản vốn ban đầu.
+train	financial_scam	Đầu tư theo đội nhóm, vốn tăng gấp đôi trong tháng đầu và được rút lãi mỗi tối.
+train	financial_scam	Anh mua token theo tín hiệu riêng của em, tiền gốc được bảo toàn mà lời cao hơn ngân hàng.
+train	financial_scam	Để rút khoản lãi trên sàn, chị chuyển thêm thuế vào tài khoản tư vấn viên hôm nay.
+validation	financial_scam	Mời bác góp vốn vào quỹ riêng, bên cháu bao lỗ và trả lãi cố định bất kể thị trường.
+validation	financial_scam	Ai vào phòng VIP giao dịch coin sẽ được bảo đảm nhân ba tiền sau một tháng.
+validation	financial_scam	Bên chị có suất mua cổ phần trước khi lên sàn, giữ chỗ ngay để cầm chắc lời.
+train	normal	Sáng mai mình trao đổi về tiến độ dự án qua cuộc họp trực tuyến nhé.
+train	normal	Chị gửi bản dự thảo để em góp ý trước buổi họp với phòng kế toán.
+train	normal	Mọi người cập nhật phần việc còn lại vào bảng theo dõi giúp mình.
+train	normal	Em đã đặt phòng họp cho thứ tư, anh xem lịch có trùng không nhé.
+train	normal	Anh xem có ai trực thay ca sáng cho em được không.
+train	normal	Cô cho cả lớp thêm một ngày để làm bài thực hành.
+train	normal	Tối mai tụi mình qua thư viện học nhóm, bạn mang máy tính nha.
+train	normal	Bạn đã đọc phần câu hỏi cuối chương chưa, mình giải cùng nhau đi.
+train	normal	Em gửi đường dẫn tài liệu ôn thi cho các bạn trong nhóm.
+train	normal	Con nhớ mang áo mưa khi đi học về, chiều nay trời chuyển mây.
+train	normal	Hôm qua má mua rau rồi, con ghé chợ mua ít cá thôi.
+train	normal	Chú đón bé lúc tan học rồi đưa bé về nhà giúp cô nha.
+train	normal	Tối nay bạn có muốn qua nhà mình ăn cơm không?
+train	normal	Shipper đã để gói hàng ở lễ tân, mình xuống lấy sau giờ làm.
+train	normal	Chiều nay điện lực bảo trì, trang chính thức đã đăng thông báo từ hôm qua.
+train	normal	Chị ra cửa hàng nhà mạng cập nhật thông tin thuê bao trực tiếp.
+train	normal	Ngân hàng gửi mã OTP để bạn tự nhập trong ứng dụng chính thức.
+train	normal	Anh vừa nhận tin giao dịch thành công, em đối chiếu số tiền trên hóa đơn nha.
+train	normal	Tôi ghé chi nhánh ngân hàng để hỏi cách mở lại tài khoản.
+train	normal	Công an phường thông báo lịch cấp căn cước tại nhà văn hóa.
+train	normal	Báo mới đưa tin về vụ án đang được viện kiểm sát xem xét.
+train	normal	Em đã khai báo tạm trú bằng VNeID trên máy của em.
+train	normal	Hai đứa mình góp tiền mua quà sinh nhật, mai cậu mang theo cũng được.
+train	normal	Tháng sau em định hỏi ngân hàng về lãi suất vay mua nhà.
+train	normal	Chị đã trả khoản mượn tháng trước rồi, em kiểm tra sổ giúp chị.
+train	normal	Phòng nhân sự đăng tuyển trên trang công ty, em nộp hồ sơ để hẹn phỏng vấn.
+train	normal	Chị sang Campuchia dự hội thảo hai ngày, thứ sáu chị về.
+train	normal	Làm online thì sáng vẫn phải tham gia họp nhóm như bình thường.
+train	normal	Giá cổ phiếu có thể tăng hoặc giảm, em đọc kỹ báo cáo trước khi quyết định.
+train	normal	Tớ đang học về blockchain để chuẩn bị bài thuyết trình ở lớp.
+train	normal	Đừng đưa mã xác thực cho người gọi điện tự nhận là nhân viên hỗ trợ.
+train	normal	Cảnh giác với người giả danh công an yêu cầu chuyển tiền bảo lãnh.
+train	normal	Tuyệt đối không nộp cọc chỉ vì thấy tin tuyển dụng lương cao.
+train	normal	Không được bấm đường dẫn lạ dù tin nhắn nói SIM sắp bị khóa.
+train	normal	Không chia sẻ mã xác thực ngân hàng cho bất kỳ ai.
+train	normal	Hôm nay trời nắng, đường phố đông người.
+train	normal	Tôi vừa chuyển tiền để thanh toán hóa đơn.
+train	normal	Phòng dữ liệu có buổi phỏng vấn sinh viên thực tập vào thứ năm, em đặt phòng và mời người phụ trách nhé.
+train	normal	Anh giúp chị xếp lịch để trưởng nhóm trao đổi với mấy bạn ứng viên thực tập vào tuần tới.
+train	normal	Đợt tuyển thực tập của công ty đã chốt danh sách, em ghép lịch phỏng vấn với lịch của hội đồng nhé.
+train	normal	Phòng phân tích đã chọn ba hồ sơ sinh viên, em tìm giờ trống cho mọi người gặp các bạn ấy.
+train	normal	Em nhắn các bạn ứng viên giờ gặp đội kỹ thuật rồi cập nhật bảng tuyển dụng giúp anh nhé.
+train	normal	Anh xem phòng nhân sự có rảnh chiều thứ hai để mình bàn lịch đón thực tập sinh.
+train	normal	Tổ bên chị có được phòng họp rồi, em sắp lịch cho nhóm trình bày dữ liệu giúp chị nhé.
+train	normal	Nhóm mình họp gấp mười phút trước giờ tan ca, cậu mang theo bản tổng hợp tiến độ.
+train	normal	Chị đang kẹt lịch khách hàng, em đổi buổi trao đổi nội bộ sang sáng mai giúp chị nhé.
+train	normal	Em linh động dời ca trực thứ sáu để anh có thời gian hướng dẫn nhân viên mới.
+train	normal	Thầy vừa nhắn dời giờ thuyết trình, cậu tra lịch lớp rồi báo lại cả nhóm nha.
+train	normal	Cậu cho tớ mượn quyển đề cương chiều nay để tớ photo kịp buổi học nhé.
+train	normal	Mai cả nhóm lên thư viện sớm, ai có bảng số liệu nhớ mang để ráp bài.
+train	normal	Hóa đơn bữa tối chia đều bốn người nhé, nhắn tớ phần của tớ để tớ gửi lại.
+train	normal	Hồi trưa cậu trả cả bàn rồi, tao chuyển khoản phần ăn của tao nhé.
+train	normal	Tiền lẩu hôm qua mỗi người hai trăm nghìn, mình đã ghi từng phần trong nhóm rồi.
+train	normal	Cậu gửi mình ảnh hóa đơn quán ăn để cả nhóm tính phần của từng người nha.
+train	normal	Có người tự xưng là nhân viên ngân hàng xin mã trên máy, mẹ nhớ gác máy rồi gọi tổng đài chính thức.
+train	normal	Cha mẹ cần kiểm tra lại với công an phường nếu ai đó gọi dọa giữ tài khoản.
+train	normal	Mọi người nhớ tuyệt đối không chuyển tiền cho số lạ tự xưng là người quen mới đổi sim.
+train	normal	Bản tin nội bộ hôm nay nhắc nhân viên cảnh giác với kẻ xin số thẻ qua điện thoại.
+validation	normal	Trước khi tan làm, gửi mình tổng hợp những việc đã hoàn thành nhé.
+validation	normal	Thầy đổi buổi thực hành sang tiết hai, bạn xem thông báo trên lớp.
+validation	normal	Bữa nay có canh chua trong tủ lạnh, con hâm lại ăn nghen.
+validation	normal	Bên giao hàng gọi báo sẽ ghé trước bốn giờ, bạn ở nhà nhận giùm mình.
+validation	normal	Mã xác thực hiện trên app chỉ dùng để đăng nhập tài khoản của chính bạn.
+validation	normal	Cháu ra phường hỏi công an thủ tục đăng ký xe cần giấy tờ gì.
+validation	normal	Vốn đầu tư có thể mất hết nếu thị trường giảm, bạn nên cân nhắc kỹ.
+validation	normal	Anh tự mua vé đi Phnom Penh thăm một người bạn cũ.
+validation	normal	Nhớ cảnh giác với lời chào mời kiếm tiền tại nhà bằng cách ứng tiền đơn.
+validation	normal	Chị cho em mượn quyển sách tối qua mình nói tới nha.
+validation	normal	Số tiền tháng này dành mua đồ học, em ghi vào bảng chi tiêu nhé.
+validation	normal	Hồ sơ xin việc đã gửi hôm qua, chắc tuần sau mới có lịch hẹn.
+validation	normal	Sáng mai đưa cây xuống sảnh phơi nắng giùm bà.
+validation	normal	Họ vừa thông báo kiểm tra đồng hồ nước theo lịch của khu phố.
+validation	normal	Cứ dùng máy in gần cửa sổ, máy trong phòng đang hết mực.
+validation	normal	Em đã đăng ký khóa tiếng Nhật để chuẩn bị chuyến công tác.
+validation	normal	Quán cà phê dời qua bên kia đường rồi, chiều ghé đó nhé.
+validation	normal	Bạn chụp bảng bài tập giáo viên vừa giao giúp mình với.
+validation	normal	Hội đồng tuyển intern rảnh sáng thứ ba, em giữ lịch cho nhóm gặp ứng viên nhé.
+validation	normal	Lát cả lớp ghép nhóm làm bài, bạn xem còn chỗ nào trống thì nhắn mình.
+validation	normal	Bạn tính xem mỗi đứa góp bao nhiêu cho bữa sinh nhật hôm kia nhé.
+validation	normal	Nếu có người gọi bắt xác minh qua link, chị cứ gọi lại số chính thức để kiểm tra.
+train	job_scam	Công việc nhàn mà mức lương rất cao, ai vào làm cũng nhận ngay thu nhập gấp đôi.
+train	job_scam	Sang Singapore làm vài tiếng thôi, lương cao hơn cả tháng làm ở nhà, bên anh bao luôn vé.
+train	job_scam	Đi làm ở bên Hàn Quốc việc rất dễ, nhận tiền hậu hĩnh mỗi ngày, có muốn đăng ký luôn không?
+train	job_scam	Chị chỉ cần xác nhận mấy đơn, chẳng phải bán hàng mà hoa hồng cứ tự về ví từng lượt.
+train	job_scam	Không đòi hỏi kinh nghiệm gì cả, ngày đầu đã kiếm được mấy tháng lương chỉ nhờ thao tác trên máy.
+train	job_scam	Bên anh có việc làm bên Nhật Bản, không phải lao động nặng mà lương dư dả, em đi với bên anh nhé.
+train	normal	Bên công ty ở Đức có vị trí kỹ sư, ứng viên cần chuyên môn và có hai vòng trao đổi trước khi nhận việc.
+train	normal	Mức lương sẽ ghi trong hợp đồng sau khi đánh giá kinh nghiệm, em xem trước mô tả công việc trên trang tuyển dụng.
+train	normal	Công việc bán hàng có hoa hồng theo doanh số thực tế, mức thưởng được ghi rõ trong hợp đồng.
+train	normal	Tuần sau có lịch phỏng vấn ở văn phòng, em mang hồ sơ để trao đổi về trách nhiệm và mức lương nhé.
+train	normal	Tối nay anh bay sang Pháp dự buổi trao đổi với đối tác rồi cuối tuần mới về.
+train	normal	Anh chuyển khoản tiền điện qua ứng dụng chính thức trước hạn ghi trên hóa đơn nhé.
+train	request_fee	Nếu chưa thấy tiền vào số tài khoản mới trong vài phút tới, bên tôi hủy thủ tục của chị luôn.
+train	request_fee	Bên em giữ suất thêm đúng mười phút, chị phải gửi khoản này ngay để hồ sơ khỏi bị đóng.
+train	request_fee	Anh nộp tiền vào số mới bên em đã nhắn trước khi hết giờ, quá hạn là mất quyền nhận lại khoản cũ.
+train	request_fee	Cần thanh toán ngay để mở lại hồ sơ, anh chuyển thẳng vào tài khoản bên này vì đường dẫn chính thức đang lỗi.
+train	normal	Bộ phận kế toán đang đối chiếu các khoản chi, em gửi chứng từ bản gốc kèm số đề nghị thanh toán giúp chị nhé.
+train	normal	Đến kỳ thanh toán rồi, chị kiểm tra số tài khoản nhà cung cấp với hợp đồng và trình kế toán trưởng duyệt nhé.

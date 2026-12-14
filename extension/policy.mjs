@@ -1,6 +1,5 @@
 export const production = "https://deepfake-voice-scam-detection.vercel.app";
-export const local = "http://127.0.0.1:5173";
-export const defaults = { audio: true, video: true, localApi: true, enhanceContext: false };
+export const defaults = { audio: true, video: true, enhanceContext: false };
 
 export const voiceAlertThreshold = 0.7;
 const contextRules = new Set([
